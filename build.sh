@@ -5,10 +5,49 @@
 #   MuZiqMD-<ver>.apk                 Android app
 #   MuZiqMD-<ver>-source.zip          everything needed to rebuild
 # Usage: ./build.sh [linux] [windows] [android] [source]   (default: all)
+#
+# What each part needs (Arch package names; it tells you if something's missing):
+#   linux     pyside6
+#   windows   zig python-pip python-pefile python-zstandard
+#   android   jdk-openjdk (17 or newer) python-cryptography git curl
+#   source    zip
+# With no arguments, a part whose tools are missing is skipped (and said so); named parts must build.
 set -e
 cd "$(dirname "$0")"
 ver="$(cat VERSION)"
 what="${*:-linux windows android source}"
+asked="$*"
+skipped=""
+
+# needs PART: 0 if this computer can build PART; otherwise says what's missing
+needs() {
+  miss=""
+  case "$1" in
+    linux)   python3 -c "import PySide6" 2>/dev/null || miss=" pyside6" ;;
+    windows) out="$(python3 tools/windows/build.py --check)" || { echo "  $out"; return 1; } ;;
+    android)
+      command -v javac >/dev/null 2>&1 || miss="$miss jdk-openjdk"
+      python3 -c "import cryptography" 2>/dev/null || miss="$miss python-cryptography"
+      if [ ! -f tools/.cache/android.jar ] || [ ! -f tools/.cache/dx.jar ]; then
+        command -v git >/dev/null 2>&1 || miss="$miss git"
+        command -v curl >/dev/null 2>&1 || miss="$miss curl"
+      fi ;;
+    source)  command -v zip >/dev/null 2>&1 || miss=" zip" ;;
+  esac
+  [ -z "$miss" ] && return 0
+  echo "  needs:$miss   (Arch: sudo pacman -S --needed$miss)"
+  return 1
+}
+
+# start PART: prints the heading; 0 to build it, 1 to skip it (only when you didn't name it)
+start() {
+  echo "• $2"
+  needs "$1" && return 0
+  if [ -n "$asked" ]; then exit 1; fi
+  echo "  skipped"
+  skipped="$skipped $2"
+  return 1
+}
 mkdir -p dist build
 printf 'VERSION = "%s"\n' "$ver" > desktop/muziqmd/_version.py
 # the change log goes inside both apps (About → View change log)
@@ -16,8 +55,7 @@ cp CHANGELOG.md desktop/muziqmd/CHANGELOG.md
 cp CHANGELOG.md ui/CHANGELOG.md
 sed -i "s/^version = .*/version = \"$ver\"/" desktop/pyproject.toml
 
-case " $what " in *" linux "*)
-  echo "• Linux"
+case " $what " in *" linux "*) if start linux Linux; then
   rm -rf build/icons "build/MuZiqMD-$ver"
   python3 tools/desktop_icons.py build/icons
   out="build/MuZiqMD-$ver"
@@ -32,23 +70,25 @@ case " $what " in *" linux "*)
   tar -C build -czf "dist/MuZiqMD-$ver-linux.tar.gz" "MuZiqMD-$ver"
   sed "s/@VER@/$ver/g" packaging/linux/PKGBUILD > dist/PKGBUILD
   echo "  ✓ dist/MuZiqMD-$ver-linux.tar.gz"
-;; esac
+fi ;; esac
 
-case " $what " in *" windows "*)
-  echo "• Windows"
+case " $what " in *" windows "*) if start windows Windows; then
   python3 tools/windows/build.py desktop/muziqmd "$ver" "dist/MuZiqMD-$ver-windows-x64.zip"
-;; esac
+fi ;; esac
 
-case " $what " in *" android "*)
-  echo "• Android"
+case " $what " in *" android "*) if start android Android; then
   [ -f tools/.cache/android.jar ] && [ -f tools/.cache/dx.jar ] || sh tools/fetch_android_tools.sh
   python3 android/build.py
-;; esac
+fi ;; esac
 
-case " $what " in *" source "*)
-  echo "• Source"
+case " $what " in *" source "*) if start source Source; then
   rm -f "dist/MuZiqMD-$ver-source.zip"
   zip -qr "dist/MuZiqMD-$ver-source.zip" . -x 'dist/*' 'build/*' 'tools/.cache/*' '*/__pycache__/*' 'android/build/*' \
       'android/java/app/muziqmd/R.java' '*.pdb' '.git/*' '*.p12' '*.keystore' '*.jks'
   echo "  ✓ dist/MuZiqMD-$ver-source.zip"
-;; esac
+fi ;; esac
+
+if [ -n "$skipped" ]; then
+  echo
+  echo "Not built (tools missing, see above):$skipped. Install them and run ./build.sh again, or build parts: ./build.sh linux android"
+fi

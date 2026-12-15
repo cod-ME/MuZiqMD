@@ -163,15 +163,26 @@ between your own devices.
 ```sh
 git clone https://github.com/cod-ME/MuZiqMD.git
 cd MuZiqMD
-./build.sh                      # all release files into dist/
-./build.sh linux android        # or just some of them: linux, windows, android, source
+./build.sh                      # everything it can, into dist/
+./build.sh linux android        # or just some parts: linux, windows, android, source
 ```
 
-- **Run the desktop app without installing:** `cd desktop && python3 -m muziqmd`
-- **Linux package:** needs Python with PySide6.
-- **Windows package:** built on Linux. It fetches a portable CPython and the wheels, and cross-compiles the launchers
-  with zig (`pip install ziglang zstandard pefile`).
-- **Android APK:** built without the Android SDK (JDK 17+ and Python's `cryptography`).
+Each part needs a few tools. `./build.sh` checks first: with no arguments it skips a part whose tools are missing
+and tells you what to install; a part you name must build.
+
+| Part | Needs | On Arch |
+|---|---|---|
+| `linux` | Python with PySide6 | `sudo pacman -S --needed pyside6` |
+| `windows` (made on Linux) | zig, and Python's pip, pefile and zstandard | `sudo pacman -S --needed zig python-pip python-pefile python-zstandard` |
+| `android` (no Android SDK needed) | JDK 17 or newer, Python's cryptography, git and curl | `sudo pacman -S --needed jdk-openjdk python-cryptography git curl` |
+| `source` | zip | `sudo pacman -S --needed zip` |
+
+The Windows build downloads a portable Python and the Windows versions of Qt and the other libraries, and
+cross-compiles the small launchers with zig. The Android build downloads `android.jar` and builds `dx` the first time.
+It signs the APK with `android/muziqmd-release.p12`, or makes a new key there if there isn't one (an APK signed with
+another key won't install over one signed with yours).
+
+Run the desktop app without installing: `cd desktop && python3 -m muziqmd`
 
 <details>
 <summary>How the code is laid out</summary>

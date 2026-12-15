@@ -2,14 +2,19 @@
   runtime/   CPython 3.12 (conda-forge) + PySide6, PyAV, numpy, mutagen wheels
              + the muziqmd package, trimmed to the Qt modules the app uses
   MuZiqMD.exe, MuZiqMD-TUI.exe   small launchers (cross-compiled with zig)
-usage: build.py APP_PACKAGE_DIR VERSION OUT_ZIP"""
+usage: build.py APP_PACKAGE_DIR VERSION OUT_ZIP
+       build.py --check        (are the tools it needs here? exit status 0 = yes)
+
+Needs: zig (the `zig` command, or the `ziglang` Python package), and the Python packages pip, pefile and zstandard.
+  Arch:    sudo pacman -S --needed zig python-pip python-pefile python-zstandard
+  Others:  zig from your package manager or ziglang.org, and pip install pefile zstandard (in a virtual environment)
+MUZIQMD_ZIG=/path/to/zig picks a particular zig."""
+import importlib.util
 import os
 import shutil
 import subprocess
 import sys
 import zipfile
-
-import pefile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WORK = os.path.join(os.environ.get("MUZIQMD_BUILD", "/tmp"), "muziqmd-winbuild")
@@ -31,6 +36,36 @@ SYSTEM_DLLS = {"kernel32.dll", "user32.dll", "gdi32.dll", "advapi32.dll", "shell
                "evr.dll", "mfcore.dll", "dxva2.dll", "mscms.dll", "credui.dll", "runtimeobject.dll", "synchronization.dll",
                "api-ms-win-core-synch-l1-2-0.dll", "winspool.drv", "dsound.dll", "msimg32.dll", "usp10.dll",
                "zlib1.dll"}
+
+
+ARCH_PKG = {"zig": "zig", "pip": "python-pip", "pefile": "python-pefile", "zstandard": "python-zstandard"}
+
+
+def find_zig():
+    """The zig to cross-compile the launchers with: $MUZIQMD_ZIG, a `zig` command, or Python's ziglang package."""
+    if os.environ.get("MUZIQMD_ZIG"):
+        return [os.environ["MUZIQMD_ZIG"]]
+    if shutil.which("zig"):
+        return [shutil.which("zig")]
+    if importlib.util.find_spec("ziglang"):
+        return [sys.executable, "-m", "ziglang"]
+    return None
+
+
+def missing():
+    """What this build needs and this computer doesn't have."""
+    out = []
+    if not find_zig():
+        out.append("zig")
+    for mod in ("pip", "pefile", "zstandard"):
+        if not importlib.util.find_spec(mod):
+            out.append(mod)
+    return out
+
+
+def explain(miss):
+    return ("needs " + ", ".join(miss) + ". On Arch: sudo pacman -S --needed " + " ".join(ARCH_PKG[m] for m in miss)
+            + "   (elsewhere: zig from your package manager or ziglang.org; pip install pefile zstandard)")
 
 
 def run(*cmd, **kw):
@@ -128,6 +163,11 @@ def check_all(runtime):
 
 
 def main(app_pkg, version, out_zip):
+    miss = missing()
+    if miss:           # say so now, not after downloading Python and Qt
+        sys.exit("Windows build " + explain(miss))
+    global pefile
+    import pefile
     sys.path.insert(0, HERE)
     import fetch_python
     os.makedirs(WORK, exist_ok=True)
@@ -168,7 +208,7 @@ def main(app_pkg, version, out_zip):
     with open(os.path.join(sp, "muziqmd", "_version.py"), "w") as f:
         f.write('VERSION = "%s"\n' % version)
     print("• launchers")
-    zig = [sys.executable, "-m", "ziglang", "cc", "-target", "x86_64-windows-gnu", "-O2", "-municode"]
+    zig = find_zig() + ["cc", "-target", "x86_64-windows-gnu", "-O2", "-municode"]
     src = os.path.join(HERE, "launcher.c")
     rc = os.path.join(HERE, "launcher.rc")
     run(*zig, "-Wl,--subsystem,windows", src, rc, "-o", os.path.join(stage, "MuZiqMD.exe"), cwd=HERE)
@@ -244,4 +284,9 @@ Source code and releases: https://github.com/cod-ME/MuZiqMD
 """
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--check"]:
+        m = missing()
+        if m:
+            print(explain(m))
+        sys.exit(1 if m else 0)
     main(*sys.argv[1:4])
