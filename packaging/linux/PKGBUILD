@@ -1,0 +1,33 @@
+# Maintainer: CodME
+# Build:  makepkg -si   (in the folder with this file and MuZiqMD-@VER@-linux.tar.gz)
+pkgname=muziqmd
+pkgver=@VER@
+pkgrel=1
+pkgdesc="Local music player: library browser, true and advanced shuffle, stats, lyrics, SmartDJ, podcasts, phone sync"
+arch=('any')
+url="https://github.com/cod-ME/MuZiqMD"
+license=('GPL-3.0-or-later')
+depends=('python' 'pyside6' 'python-av' 'python-numpy' 'python-mutagen')
+optdepends=('python-gobject: media keys, playerctl and waybar control (MPRIS)'
+            'libpulse: lower the music automatically while other apps play sound (PipeWire or PulseAudio)'
+            'playerctl: control playback from keybinds')
+source=("MuZiqMD-$pkgver-linux.tar.gz")
+sha256sums=('SKIP')
+
+package() {
+  cd "MuZiqMD-$pkgver"
+  install -d "$pkgdir/usr/lib/muziqmd"
+  cp -r muziqmd "$pkgdir/usr/lib/muziqmd/"
+  find "$pkgdir/usr/lib/muziqmd" -name '__pycache__' -prune -exec rm -rf {} +
+  install -Dm755 bin/muziqmd "$pkgdir/usr/lib/muziqmd/bin/muziqmd"
+  install -d "$pkgdir/usr/bin"
+  ln -s ../lib/muziqmd/bin/muziqmd "$pkgdir/usr/bin/muziqmd"
+  ln -s ../lib/muziqmd/bin/muziqmd "$pkgdir/usr/bin/muziqmd-tui"
+  install -Dm644 muziqmd.desktop "$pkgdir/usr/share/applications/muziqmd.desktop"
+  for f in icons/*.png; do
+    s="$(basename "$f" .png)"
+    install -Dm644 "$f" "$pkgdir/usr/share/icons/hicolor/${s}x${s}/apps/muziqmd.png"
+  done
+  install -Dm644 icons/muziqmd.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/muziqmd.svg"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

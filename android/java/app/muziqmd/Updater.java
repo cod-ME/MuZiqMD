@@ -1,0 +1,259 @@
+package app.muziqmd;
+
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
+import android.content.ContentResolver;
+import android.content.ContentValues;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageInstaller;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
+import android.provider.MediaStore;
+import android.provider.Settings;
+import android.util.Log;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+
+/** Updates from GitHub (github.com/cod-ME/MuZiqMD/releases): find the newest release, download its APK
+ *  into your Downloads folder, and hand it to Android's installer — which asks you to confirm, and first
+ *  asks you to let MuZiqMD install apps. If you'd rather not, the APK is in Downloads to install yourself. */
+final class Updater {
+    static final String TAG = "MuZiqMD";
+    static final String PAGE = "https://github.com/cod-ME/MuZiqMD";
+    static final String API = "https://api.github.com/repos/cod-ME/MuZiqMD/releases/latest";
+    static final String ACTION = "app.muziqmd.INSTALL_STATUS";
+
+    static volatile String state = "idle";      // idle, downloading, downloaded, installing, failed
+    static volatile long done, total;
+    static volatile String error, where, latest;
+    static volatile Uri savedUri;
+    static volatile File savedFile;
+
+    static int[] parse(String v) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\d+").matcher(v == null ? "" : v);
+        int[] out = new int[4];
+        for (int i = 0; i < 4 && m.find(); i++) out[i] = Integer.parseInt(m.group());
+        return out;
+    }
+
+    static boolean newer(String a, String b) {
+        int[] x = parse(a), y = parse(b);
+        for (int i = 0; i < 4; i++) if (x[i] != y[i]) return x[i] > y[i];
+        return false;
+    }
+
+    static JSONObject check() throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(API).openConnection();
+        c.setConnectTimeout(10000);
+        c.setReadTimeout(15000);
+        c.setRequestProperty("Accept", "application/vnd.github+json");
+        c.setRequestProperty("User-Agent", "MuZiqMD/" + BuildInfo.VERSION + " (Android)");
+        int code;
+        String body;
+        try {
+            code = c.getResponseCode();
+            InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+            body = in == null ? "" : new String(Util.readAll(in), StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            throw new Exception("Couldn’t reach GitHub (" + e.getMessage() + ")");
+        } finally {
+            c.disconnect();
+        }
+        if (code == 404) throw new Exception("No releases have been published on GitHub yet");
+        if (code == 403) throw new Exception("GitHub is limiting requests from this network right now; try again in a while");
+        if (code != 200) throw new Exception("GitHub answered HTTP " + code);
+        JSONObject rel = new JSONObject(body);
+        int[] v = parse(rel.optString("tag_name", rel.optString("name")));
+        String ver = v[0] + "." + v[1] + "." + v[2];
+        JSONObject o = new JSONObject();
+        o.put("latest", ver);
+        o.put("current", BuildInfo.VERSION);
+        o.put("newer", newer(ver, BuildInfo.VERSION));
+        o.put("notes", rel.optString("body", ""));
+        o.put("page", rel.optString("html_url", PAGE + "/releases"));
+        JSONArray assets = rel.optJSONArray("assets");
+        for (int i = 0; assets != null && i < assets.length(); i++) {
+            JSONObject a = assets.getJSONObject(i);
+            if (a.optString("name").toLowerCase(java.util.Locale.ROOT).endsWith(".apk")) {
+                JSONObject x = new JSONObject();
+                x.put("name", a.getString("name"));
+                x.put("url", a.getString("browser_download_url"));
+                x.put("size", a.optLong("size", 0));
+                o.put("asset", x);
+                break;
+            }
+        }
+        latest = ver;
+        return o;
+    }
+
+    static JSONObject progress() {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("state", state); o.put("done", done); o.put("total", total);
+            o.put("where", where == null ? JSONObject.NULL : where);
+            o.put("error", error == null ? JSONObject.NULL : error);
+        } catch (Exception ignored) { }
+        return o;
+    }
+
+    /** Download in the background into Downloads; progress() follows it. */
+    static void download(final Context ctx, final JSONObject asset) {
+        if ("downloading".equals(state)) return;
+        state = "downloading"; done = 0; total = asset.optLong("size", 0); error = null; where = null;
+        Thread t = new Thread(new Runnable() { @Override public void run() {
+            try {
+                fetch(ctx, asset);
+                state = "downloaded";
+            } catch (Exception e) {
+                Log.w(TAG, "update download failed", e);
+                error = "The download didn’t finish (" + e.getMessage() + ")";
+                state = "failed";
+            }
+        } }, "muziqmd-update");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    static void fetch(Context ctx, JSONObject asset) throws Exception {
+        String name = asset.getString("name").replaceAll("[^A-Za-z0-9._-]+", "_");
+        HttpURLConnection c = (HttpURLConnection) new URL(asset.getString("url")).openConnection();
+        c.setConnectTimeout(15000);
+        c.setReadTimeout(30000);
+        c.setInstanceFollowRedirects(true);
+        c.setRequestProperty("User-Agent", "MuZiqMD/" + BuildInfo.VERSION + " (Android)");
+        int code = c.getResponseCode();
+        if (code != 200) throw new Exception("HTTP " + code);
+        long len = c.getContentLength();
+        if (len > 0) total = len;
+        InputStream in = c.getInputStream();
+        OutputStream out;
+        Uri uri = null;
+        File file = null;
+        ContentResolver cr = ctx.getContentResolver();
+        if (Build.VERSION.SDK_INT >= 29) {
+            ContentValues v = new ContentValues();
+            v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+            v.put(MediaStore.MediaColumns.MIME_TYPE, "application/vnd.android.package-archive");
+            v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+            v.put(MediaStore.MediaColumns.IS_PENDING, 1);
+            uri = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+            if (uri == null) throw new Exception("couldn’t create the file in Downloads");
+            out = cr.openOutputStream(uri);
+            where = Environment.DIRECTORY_DOWNLOADS + "/" + name;
+        } else {
+            File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+            if (!dir.isDirectory() && !dir.mkdirs()) dir = ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+            file = new File(dir, name);
+            try { out = new FileOutputStream(file); }
+            catch (Exception e) {   // no permission for the shared folder: the app's own Downloads folder
+                dir = ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+                file = new File(dir, name);
+                out = new FileOutputStream(file);
+            }
+            where = file.getAbsolutePath();
+        }
+        try {
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = in.read(buf)) > 0) { out.write(buf, 0, n); done += n; }
+        } finally {
+            out.close();
+            in.close();
+            c.disconnect();
+        }
+        if (total > 0 && done != total) throw new Exception("incomplete");
+        if (uri != null) {
+            ContentValues v = new ContentValues();
+            v.put(MediaStore.MediaColumns.IS_PENDING, 0);
+            cr.update(uri, v, null, null);
+        }
+        savedUri = uri;
+        savedFile = file;
+    }
+
+    /** Hand the APK to Android's installer. -> {ok} or {needsPermission} (the setting was opened). */
+    static JSONObject install(final Context ctx) throws Exception {
+        JSONObject o = new JSONObject();
+        o.put("where", where);
+        if (savedUri == null && savedFile == null) throw new Exception("Download it first");
+        if (Build.VERSION.SDK_INT >= 26 && !ctx.getPackageManager().canRequestPackageInstalls()) {
+            Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx.getPackageName()));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try { ctx.startActivity(i); } catch (Exception ignored) { }
+            o.put("needsPermission", true);
+            return o;
+        }
+        state = "installing";
+        PackageInstaller pi = ctx.getPackageManager().getPackageInstaller();
+        PackageInstaller.SessionParams sp = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+        sp.setAppPackageName(ctx.getPackageName());
+        int id = pi.createSession(sp);
+        PackageInstaller.Session s = pi.openSession(id);
+        try {
+            InputStream in = savedUri != null ? ctx.getContentResolver().openInputStream(savedUri) : new FileInputStream(savedFile);
+            OutputStream out = s.openWrite("muziqmd.apk", 0, -1);
+            try {
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                s.fsync(out);
+            } finally {
+                out.close();
+                in.close();
+            }
+            listen(ctx);
+            Intent status = new Intent(ACTION).setPackage(ctx.getPackageName());
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
+            PendingIntent p = PendingIntent.getBroadcast(ctx, 7, status, flags);
+            s.commit(p.getIntentSender());
+        } catch (Exception e) {
+            s.abandon();
+            state = "failed";
+            throw e;
+        } finally {
+            s.close();
+        }
+        o.put("ok", true);
+        return o;
+    }
+
+    static boolean listening;
+
+    static synchronized void listen(Context ctx) {
+        if (listening) return;
+        listening = true;
+        BroadcastReceiver r = new BroadcastReceiver() {
+            @Override public void onReceive(Context c, Intent i) {
+                int st = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+                if (st == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                    Intent confirm = i.getParcelableExtra(Intent.EXTRA_INTENT);
+                    if (confirm != null) {
+                        confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        try { c.startActivity(confirm); } catch (Exception e) { Log.w(TAG, "installer didn't open", e); }
+                    }
+                } else if (st != PackageInstaller.STATUS_SUCCESS) {
+                    String m = i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
+                    error = "Android didn’t install it" + (m == null ? "" : " (" + m + ")") + ". The APK is in " + where + ".";
+                    state = "failed";
+                }
+            }
+        };
+        IntentFilter f = new IntentFilter(ACTION);
+        if (Build.VERSION.SDK_INT >= 33) ctx.getApplicationContext().registerReceiver(r, f, Context.RECEIVER_NOT_EXPORTED);
+        else ctx.getApplicationContext().registerReceiver(r, f);
+    }
+}

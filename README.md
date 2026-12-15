@@ -1,0 +1,208 @@
+<p align="center">
+  <img src="docs/images/logo.png" width="96" alt="MuZiqMD logo: a willow tree with music notes">
+</p>
+
+<h1 align="center">MuZiqMD</h1>
+
+<p align="center">
+  A music player for the music you own — on Linux, Windows and Android — with your listening history kept in sync between your devices.
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img alt="Licence: GPL-3.0" src="https://img.shields.io/badge/licence-GPL--3.0-blue"></a>
+  <img alt="Platforms: Linux, Windows, Android" src="https://img.shields.io/badge/platforms-Linux%20%7C%20Windows%20%7C%20Android-informational">
+  <a href="https://github.com/cod-ME/MuZiqMD/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/cod-ME/MuZiqMD"></a>
+</p>
+
+<p align="center">
+  <img src="docs/images/desktop-now.png" width="68%" alt="MuZiqMD on the desktop: Now playing with synced lyrics">
+  &nbsp;
+  <img src="docs/images/phone-now.png" width="23%" alt="MuZiqMD on Android: Now playing">
+</p>
+
+MuZiqMD plays the files on your own disk: no account, no streaming, no ads. Point it at your music folders and it
+sorts everything by artist, album, genre, mood and year, finds missing covers and lyrics, and keeps track of what you
+listen to. Your phone and your computers share that history over your home network — and one device can play its music
+on another, or on your TV.
+
+**MuZiqMD is free and open source software**, released under the [GNU General Public License v3.0](LICENSE).
+Author: **CodME**.
+
+---
+
+## Download
+
+Get the newest version from the [Releases page](https://github.com/cod-ME/MuZiqMD/releases/latest).
+
+| Your system | Download | Install |
+|---|---|---|
+| **Windows 10 / 11** (64-bit) | `MuZiqMD-<version>-windows-x64.zip` | Unzip anywhere and run `MuZiqMD.exe`. Python and Qt are included. |
+| **Linux** (any distribution) | `MuZiqMD-<version>-linux.tar.gz` | Unpack and run `./install.sh` — installs for your user, no root needed. |
+| **Arch Linux** | `MuZiqMD-<version>-linux.tar.gz` + `PKGBUILD` | Put both in one folder and run `makepkg -si`. |
+| **Android 7+** | `MuZiqMD-<version>.apk` | Open it on your phone and allow installing from this source. |
+
+Already have it? **Settings → About → Check for updates** downloads the new version into your Downloads folder and
+installs it for you (Windows, per-user Linux installs and Android).
+
+<details>
+<summary>Linux: what it needs</summary>
+
+Python 3.10 or newer with PySide6, PyAV, numpy and mutagen. On Arch:
+
+```sh
+sudo pacman -S --needed pyside6 python-av python-numpy python-mutagen python-gobject
+```
+
+On Debian / Ubuntu:
+
+```sh
+sudo apt install python3-pyside6.qtwidgets python3-pyside6.qtmultimedia python3-pyside6.qtsvg python3-av python3-numpy python3-mutagen
+```
+
+`python-gobject` is optional: it lets media keys, `playerctl` and status bars such as waybar control MuZiqMD. If the
+packages are missing, `install.sh` offers to set up a private Python environment instead.
+</details>
+
+---
+
+## Features
+
+### 🎵 Your library, organised
+
+<img src="docs/images/desktop-browse.png" width="100%" alt="Browsing albums">
+
+- Add a folder (or drag it onto the window) and everything inside it is found, subfolders included.
+- Browse by **album, artist, genre, mood, year, decade, composer or format**, or type a filter like
+  `artist:radiohead year:1995-2000 plays:>5 mood:calm|happy` — and save it as a smart playlist.
+- **Edit any song or album** — title, artist, cover, mood — without touching your files; edits sync to your other devices.
+- Missing **album art, lyrics and moods** are looked up online (iTunes, Deezer, LRCLIB, MusicBrainz).
+- Plays the sound of video files too, shows chapters in audiobooks and long mixes, and rates songs with half stars.
+
+### ▶️ Playback that sounds right
+
+- **Gapless** playback, with exact MP3 encoder-delay trimming. Optional **crossfade** that never splits an album.
+- **10-band equaliser** with presets, **sleep timer** with a fade-out, a **waveform seek bar**, and a **visualiser**.
+- **True shuffle** that plays every song once — or **shuffle styles** that spread artists and albums apart, favour your
+  favourites or avoid what you skip.
+- **Automatic volume** (optional): the music gets quieter while other apps make sound.
+
+### 🎤 Lyrics
+
+<img src="docs/images/desktop-lyrics.png" width="100%" alt="Full-screen synced lyrics">
+
+Time-synced lyrics scroll with the song, beside the page or full screen. They come from the song's tags, an `.lrc`
+file next to it, LRCLIB, Musixmatch or AZLyrics — and on the desktop you can reorder the sources or add your own.
+
+### 📊 Listening stats
+
+<img src="docs/images/desktop-stats.png" width="100%" alt="Listening stats">
+
+Your most played songs, artists, albums, genres and moods; when you listen (hour by hour, day by day); streaks; how
+much you've saved compared with a streaming subscription; how you compare with the average listener, and what your
+listening says about you. Music, podcasts and audiobooks each get their own.
+
+### 📻 SmartDJ, podcasts and audiobooks
+
+<img src="docs/images/desktop-smartdj.png" width="49%" alt="SmartDJ stations"> <img src="docs/images/desktop-podcasts.png" width="49%" alt="Podcasts">
+
+- **SmartDJ** makes endless stations from your own library: by genre, mood, related artists, era, or by matching a
+  song's tempo, melody or lyrics.
+- **Podcasts**: search, subscribe, stream or download episodes; finished ones get a tick.
+- **Audiobooks**: each folder of chapters is a book, and you carry on where you stopped — on any device.
+
+### 📱🖥️ Your devices, together
+
+<img src="docs/images/desktop-devices.png" width="100%" alt="The player bar playing on a TV, with the Play on menu and a connected phone">
+
+- **Sync**: plays, favourites, ratings, playlists, edits, moods, podcast subscriptions and progress are shared between
+  your phone and computers over your home network. Pair once with a 6-digit code.
+- **Connected**: while your devices are on the same Wi-Fi, a green button on the player shows which ones are there,
+  with **Sync now** right beside it.
+- **Play on another device**: control the music from one device while it plays on another — your phone as the remote,
+  your computer's speakers as the sound. The other device doesn't need the files.
+- **Play on your TV**: send the music to a **Chromecast** or a **DLNA** TV or speaker from the player bar.
+
+### 🤖 The Android app
+
+<p>
+  <img src="docs/images/phone-now.png" width="30%" alt="Now playing on Android">
+  <img src="docs/images/phone-albums.png" width="30%" alt="Albums on Android">
+  <img src="docs/images/phone-playon.png" width="30%" alt="Play on: this phone, your devices, TVs and speakers">
+</p>
+
+A native player that keeps going with the screen off, with lock-screen and notification controls, two home-screen
+widgets, and the same library, stats, lyrics, SmartDJ and podcasts as the desktop.
+
+### ⌨️ Also in the box
+
+- **MuZiqMD-TUI** (`muziqmd-tui`): a full-screen terminal player in the style of ncmpcpp, plus plain commands
+  (`muziqmd-tui ls genre:jazz`, `muziqmd-tui stats --range 90d`, `muziqmd-tui sync …`).
+- **Themes**: Dark, Pitch black (AMOLED) and Light, with six accent colours or your own.
+- **Light on your battery**: nothing runs while nothing plays.
+- **Crash reports**: if something goes wrong, Settings → About → Crash reports has the details to attach to a bug report.
+
+The full tour of every feature is in the **[user guide](docs/user-guide.md)**. What changed in each version:
+[CHANGELOG.md](CHANGELOG.md) and the [release notes](docs/release-notes).
+
+---
+
+## Where your data lives
+
+Nothing leaves your devices except the look-ups for covers, lyrics and moods (which you can switch off) and syncs
+between your own devices.
+
+| | Linux | Windows | Android |
+|---|---|---|---|
+| Settings, history, playlists, caches | `~/.config/muziqmd` | `%APPDATA%\MuZiqMD` | the app's storage |
+| Downloaded podcast episodes | `~/.local/share/muziqmd` | `%LOCALAPPDATA%\MuZiqMD` | the app's files folder (or a folder you choose) |
+
+---
+
+## Building from source
+
+```sh
+git clone https://github.com/cod-ME/MuZiqMD.git
+cd MuZiqMD
+./build.sh                      # all release files into dist/
+./build.sh linux android        # or just some of them: linux, windows, android, source
+```
+
+- **Run the desktop app without installing:** `cd desktop && python3 -m muziqmd`
+- **Linux package:** needs Python with PySide6.
+- **Windows package:** built on Linux. It fetches a portable CPython and the wheels, and cross-compiles the launchers
+  with zig (`pip install ziglang zstandard pefile`).
+- **Android APK:** built without the Android SDK (JDK 17+ and Python's `cryptography`).
+
+<details>
+<summary>How the code is laid out</summary>
+
+| Folder | What's in it |
+|---|---|
+| `desktop/muziqmd/core` | library, tags, history, stats, shuffle, SmartDJ, lyrics, podcasts, sync, devices and outputs (shared by the desktop app and the terminal player) |
+| `desktop/muziqmd/audio` | the decoding / mixing engine and the player queue |
+| `desktop/muziqmd/gui` | the desktop interface (PySide6) |
+| `android/` | the Android app: native player, widgets, local server for sync and devices |
+| `ui/` | the Android app's interface (HTML, CSS, JavaScript) |
+| `packaging/`, `tools/` | Linux install files, the Windows and Android builders |
+| `desktop/tests`, `test/` | tests and a generator for a sample music library |
+| `docs/` | user guide, release notes, images |
+</details>
+
+Tests: `cd desktop && python3 tests/player_test.py /tmp/muz-work /path/to/music` (see `desktop/tests` for the
+others; `test/make_library.py` makes a small sample library).
+
+---
+
+## Contributing
+
+Bug reports and ideas are welcome in [Issues](https://github.com/cod-ME/MuZiqMD/issues) — for a crash, attach the
+report from Settings → About → Crash reports. Pull requests are welcome too; see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Licence
+
+MuZiqMD is free software: you can redistribute it and/or modify it under the terms of the
+**GNU General Public License as published by the Free Software Foundation, version 3 or (at your option) any later
+version**. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; see [LICENSE](LICENSE).
+
+MuZiqMD uses and includes other open source software — Qt (PySide6), FFmpeg (PyAV), numpy, mutagen, pulsectl, the Fira
+Code font and the CPython runtime on Windows. Their licences are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

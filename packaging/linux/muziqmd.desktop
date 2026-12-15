@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Name=MuZiqMD
+GenericName=Music Player
+Comment=Play and explore your local music library
+Exec=muziqmd %U
+Icon=muziqmd
+Terminal=false
+Categories=AudioVideo;Audio;Player;Music;Qt;
+Keywords=music;player;mp3;flac;lyrics;shuffle;podcast;
+MimeType=audio/mpeg;audio/mp3;audio/flac;audio/x-flac;audio/ogg;audio/x-vorbis+ogg;audio/opus;audio/x-opus+ogg;audio/mp4;audio/x-m4a;audio/x-m4b;audio/aac;audio/wav;audio/x-wav;audio/x-aiff;audio/x-ape;audio/x-wavpack;audio/x-ms-wma;audio/x-matroska;audio/webm;video/x-matroska;video/mp4;video/webm;video/x-msvideo;video/quicktime;
+StartupWMClass=muziqmd
+StartupNotify=true
+Actions=Shuffle;
+
+[Desktop Action Shuffle]
+Name=Shuffle my library
+Exec=muziqmd-tui play --shuffle

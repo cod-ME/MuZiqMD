@@ -1,0 +1,59 @@
+// Settings → About → Check for updates (the phone app): the newest release on GitHub, its APK
+// downloaded into Downloads, then Android's installer (which first asks to let MuZiqMD install apps).
+// If you'd rather not, the APK stays in Downloads to install yourself.
+import * as api from './api.js';
+import { h, icon, dialog, closeDialog, toast } from './ui.js';
+
+export async function checkForUpdates() {
+  const head = h('p.upd-head', 'Checking GitHub for a newer MuZiqMD…');
+  const msg = h('p.small.muted');
+  const notes = h('div.upd-notes');
+  notes.hidden = true;
+  const bar = h('div.upd-bar', h('i'));
+  bar.hidden = true;
+  const go = h('button.btn', { type: 'button', hidden: true }, icon('download'), h('span', 'Download and install'));
+  const page = h('a.btn.ghost', { href: 'https://github.com/cod-ME/MuZiqMD/releases', target: '_blank', rel: 'noopener' }, icon('github'), h('span', 'Releases page'));
+  dialog('Updates', h('div.upd', head, msg, notes, bar), [page, h('button.btn.ghost', { type: 'button', onclick: closeDialog }, 'Close'), go]);
+  let info;
+  try { info = await api.get('/api/update/check'); } catch (e) { head.textContent = 'Couldn’t check for updates'; msg.textContent = e.message; return; }
+  if (!info.newer) { head.textContent = 'You have the newest MuZiqMD'; msg.textContent = `Version ${info.current} is the latest release on GitHub.`; return; }
+  head.textContent = `MuZiqMD ${info.latest} is available`;
+  if (info.notes) { notes.textContent = info.notes; notes.hidden = false; }
+  if (!info.asset) { msg.textContent = `You have ${info.current}. That release has no Android app yet; its page has the details.`; return; }
+  msg.textContent = `You have ${info.current}. It downloads into your Downloads folder, then Android asks you to install it.`;
+  go.hidden = false;
+  let downloaded = false;
+  go.onclick = async () => {
+    go.disabled = true;
+    if (!downloaded) {
+      bar.hidden = false;
+      head.textContent = `Downloading MuZiqMD ${info.latest}…`;
+      await api.post('/api/update/download', info.asset);
+      for (;;) {
+        await new Promise(r => setTimeout(r, 400));
+        const p = await api.get('/api/update/progress').catch(() => ({ state: 'failed', error: 'lost track of the download' }));
+        bar.firstChild.style.width = (p.total ? Math.round(p.done / p.total * 100) : 5) + '%';
+        if (p.state === 'failed') { head.textContent = 'The download didn’t work'; msg.textContent = p.error || ''; go.disabled = false; bar.hidden = true; return; }
+        if (p.state === 'downloaded') { downloaded = true; msg.textContent = 'Saved in ' + p.where + '.'; break; }
+      }
+    }
+    head.textContent = `Installing MuZiqMD ${info.latest}`;
+    try {
+      const r = await api.post('/api/update/install', {});
+      if (r.needsPermission) {
+        head.textContent = 'Allow MuZiqMD to install apps';
+        msg.textContent = 'Android opened that setting: turn on “Allow from this source”, come back and tap Install. '
+          + 'Or install it yourself: open ' + r.where + ' in your Files app.';
+        go.lastChild.textContent = 'Install';
+        go.disabled = false;
+        return;
+      }
+      msg.textContent = 'Android’s installer opens now; confirm there. (The APK is also in ' + r.where + '.)';
+    } catch (e) {
+      head.textContent = 'It couldn’t be installed from here';
+      msg.textContent = e.message + ' Install it yourself from your Downloads folder.';
+      go.disabled = false;
+    }
+  };
+  toast('MuZiqMD ' + info.latest + ' is available', { ms: 2500 });
+}

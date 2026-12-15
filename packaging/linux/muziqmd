@@ -1,0 +1,15 @@
+#!/bin/sh
+# MuZiqMD launcher. Uses the private Python environment made by install.sh if
+# there is one, otherwise the system Python (needs PySide6, PyAV, numpy, mutagen).
+here="$(dirname "$(readlink -f "$0")")"
+for app in "$here/../lib/muziqmd" "${XDG_DATA_HOME:-$HOME/.local/share}/muziqmd/app" /usr/lib/muziqmd; do
+  [ -d "$app/muziqmd" ] && break
+done
+py=python3
+venv="${XDG_DATA_HOME:-$HOME/.local/share}/muziqmd/venv"
+[ -x "$venv/bin/python3" ] && py="$venv/bin/python3"
+export PYTHONPATH="$app${PYTHONPATH:+:$PYTHONPATH}"
+case "$(basename "$0")" in
+  muziqmd-tui|muziqmd-cli) exec "$py" -m muziqmd tui "$@" ;;
+  *) exec "$py" -m muziqmd "$@" ;;
+esac

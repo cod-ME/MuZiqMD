@@ -1,0 +1,12 @@
+# Release notes
+
+One page per release, newest first. The short version of each is in [CHANGELOG.md](../../CHANGELOG.md).
+
+- [MuZiqMD 2.6.0 — Your devices, together](v2.6.0.md)
+- [MuZiqMD 2.5.0 — Smoother Android, smarter stats](v2.5.0.md)
+- [MuZiqMD 2.4.0 — Lighter on every system](v2.4.0.md)
+- [MuZiqMD 2.3.0 — SmartDJ learns your songs](v2.3.0.md)
+- [MuZiqMD 2.2.0 — Now playing comes first](v2.2.0.md)
+- [MuZiqMD 2.1.0 — Make it yours](v2.1.0.md)
+- [MuZiqMD 2.0.0 — MuZiqMD](v2.0.0.md)
+- [Riffle 1.0 — The first version](v1.0.md)

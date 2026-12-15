@@ -1,0 +1,22 @@
+// The whole song's waveform for the seek bar: worked out by the Android app (it decodes the file
+// once and keeps the result), 1000 values between 0 and 1. Null where it isn't available.
+import * as api from './api.js';
+
+const cache = new Map();
+
+export function waveformOf(song) {
+  if (!song || song.remote) return Promise.resolve(null);
+  const key = song.p + '|' + (song.s || 0);
+  if (!cache.has(key)) {
+    cache.set(key, api.get('/api/waveform', { path: song.p }).then(res => {
+      const b64 = typeof res === 'string' ? JSON.parse(res).peaks : res && res.peaks;
+      if (!b64) return null;
+      const bin = atob(b64);
+      const out = new Float32Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i) / 255;
+      return out;
+    }).catch(() => { cache.delete(key); return null; }));
+    if (cache.size > 200) cache.delete(cache.keys().next().value);
+  }
+  return cache.get(key);
+}

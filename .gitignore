@@ -1,0 +1,32 @@
+# Build output
+/dist/
+/build/
+/android/build/
+/android/java/app/muziqmd/R.java
+/tools/.cache/
+*.pdb
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Generated at build time from the top-level files
+/desktop/muziqmd/CHANGELOG.md
+/ui/CHANGELOG.md
+
+# Editors and systems
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Signing keys never belong in the repository
+*.keystore
+*.jks
+*.p12
+
+git-push.sh

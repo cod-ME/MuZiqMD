@@ -1,0 +1,62 @@
+# What's new in MuZiqMD
+
+## 2.6.0
+- Your devices: paired devices on the same network now stay connected, shown by a green button with the device's name on the player bar (Now playing on Android). Sync now sits right next to it. Pairing from either device pairs both, and the phone accepts connections too, so phones and computers can pair with each other in any direction.
+- Play on another device: pick one of your connected devices from the player bar's Play on button and the music plays there, from this device's library, without the other device needing the files. This device stays the remote: play, pause, seek, skip and volume; the other device's own Next and Previous buttons skip too.
+- Play on a TV or speaker: the same button finds DLNA TVs and speakers and Chromecasts on your network and plays there.
+- Android: a Previous button on the player bar.
+- Android: page changes are smoother. The pages behind the bottom tabs are prepared while the phone is idle, pages you've visited stay ready (styles and layout included), and the app does much less work on each tap.
+- Windows: fixes for the app crashing at start-up. It starts correctly however it's launched, and the Windows audio code behind automatic volume is safer. If MuZiqMD still crashes twice while starting, it opens in safe mode (automatic volume, the visualiser, sync and scanning off) so you can get in.
+- Crash reports: when MuZiqMD crashes, a report is saved: on the desktop with what every part of the app was doing, on Android including crashes in native code and "not responding". Settings → About → Crash reports shows them, ready to copy into a bug report, and the app tells you after a crash.
+- About shows the project's GitHub page next to the author, and Check for updates. It finds the newest release, downloads it into your Downloads folder and installs it: on Windows over the folder MuZiqMD runs from, on Linux for per-user installs (install.sh), and on Android through the system installer once you allow MuZiqMD to install apps. Otherwise it tells you where the download is, to install it yourself.
+
+## 2.5.0
+- Podcasts and audiobooks move on to the next unplayed episode by themselves with the phone locked or the app in the background, and "next" skips episodes you've already finished.
+- Android: the side panel stays open while songs are being analysed.
+- Android: pages open much faster, and the pages you go back and forth between come back instantly where you left them.
+- Android: the waveform seek bar is ready straight away when you come back to the app after the song changed.
+- Android: the thin progress line above the player bar can be dragged to seek; it grows while you hold it and shows the time.
+- Settings show one part at a time (Library, Look, Playback, Shuffle, Online, Sync, Money saved, About) instead of one long page.
+- Desktop: automatic volume no longer turns the music down when nothing else is playing. It ignores sound-effects apps and loopbacks that carry MuZiqMD's own music, and clicks and pops; the microphone is now off unless you turn it on.
+- Uses less memory: covers are kept by size rather than number, pages you haven't visited lately are let go, and memory is handed back while the window is hidden. Android shows small copies of covers in lists and grids.
+- Playlists sync more reliably: a song in a playlist is found on your other devices even when its tags or file name differ a little there.
+- Listening: total time in minutes as well as hours, a custom time frame (pick any two days), how you compare with an average listener (with the studies it comes from), and what your listening says about you.
+- The desktop app shows up as "MuZiqMD" in task managers and process lists instead of python3 / Python.
+- A change log, here in About.
+- Finished podcast episodes and audiobook chapters have a tick.
+- Pick a lyrics source for a song from its right-click menu; MuZiqMD remembers it for that song.
+- Desktop: the button that maximises the visualiser (everything but the player bar) is back.
+
+## 2.4.0
+- Android: lyrics on Now playing no longer run into the visualiser.
+- Android: starting a podcast from the widget and then opening the app shows what's playing.
+- Desktop: lyrics sources can be put in order, switched off, and you can add your own (a folder or a web address) with the + button.
+- Much lighter on every system: the desktop app uses almost no CPU when idle or paused and about a third of what it did while playing; the terminal player and the Android app likewise. Android buttons respond at once and the battery lasts longer.
+
+## 2.3.0
+- The player bar opens at its normal size, and sound follows the system's default output when it changes.
+- Lyrics and Up next tabs no longer get squeezed; the bar has an Up next button.
+- Android: a home-screen widget with a seek bar.
+- SmartDJ can analyse your songs (tempo, key, melody), and the results sync between devices.
+- Artists that aren't in your library can be looked up.
+- Podcast subscriptions and progress sync; downloads go to a folder you choose and aren't downloaded twice.
+- Listening stats are split into music, podcasts and audiobooks, each with its own top lists.
+- Background work stops when you close the app; sync explains when a device can't be reached.
+
+## 2.2.0
+- Now playing is the home screen on Android; drag the player bar up to open it.
+- Sections can be minimised to a small tab and filled to the whole window.
+- Half-star ratings, deletable moods, editable bottom tabs, a "+" for folders, a visualiser strip on the player bar, chapters, hold-to-seek, a waveform seek bar, video covers and more.
+- The terminal player is called MuZiqMD-TUI and has a keyboard shortcuts screen.
+
+## 2.1.0
+- Resizable sections, a landscape layout, interface scaling and more themes; a rearrangeable sidebar.
+- The terminal player (ncmpcpp style), audio from video files, automatic volume, a visualiser, audiobooks with resume, BPM scanning, mouse-wheel seeking and seek buttons.
+- SmartDJ stations by tempo, melody and lyrics; drag folders in to add them.
+
+## 2.0.0
+- Renamed MuZiqMD, with the willow logo; a native Qt app for Linux and Windows and a native Android app.
+- Themes, folders, editing song details, lyrics, SmartDJ, a home-screen widget, cover and lyrics downloads, sleep timer, crossfade, equaliser, shuffle styles, moods, podcasts and a command line.
+
+## 1.0 ("Riffle")
+- The first version: a local music player that sorts your songs by artist, album, year and genre, with true shuffle, play statistics, money saved, lyrics, a recursive folder scan, a Linux app, an Android app and sync between them.

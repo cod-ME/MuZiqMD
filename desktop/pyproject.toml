@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "muziqmd"
+version = "2.6.0"
+description = "Local music player: library, true and advanced shuffle, stats, lyrics, SmartDJ, podcasts, sync"
+authors = [{ name = "CodME" }]
+license = "GPL-3.0-or-later"
+requires-python = ">=3.10"
+dependencies = ["PySide6>=6.6", "av>=12", "numpy>=1.24", "mutagen>=1.46"]
+
+[project.urls]
+Homepage = "https://github.com/cod-ME/MuZiqMD"
+Issues = "https://github.com/cod-ME/MuZiqMD/issues"
+
+[project.scripts]
+muziqmd-tui = "muziqmd.cli:main"
+
+[project.gui-scripts]
+muziqmd = "muziqmd.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["muziqmd*"]
+
+[tool.setuptools.package-data]
+muziqmd = ["gui/fonts/*", "gui/willow.svg.tmpl"]

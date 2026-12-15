@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: User guide
+    url: https://github.com/cod-ME/MuZiqMD/blob/main/docs/user-guide.md
+    about: Everything MuZiqMD does, and where things are kept.
