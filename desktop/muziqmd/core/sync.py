@@ -20,7 +20,49 @@ DISCOVERY_PORT = 47801
 DEFAULT_PORT = 47800
 
 
+_IFF_UP, _IFF_LOOPBACK, _IFF_POINTOPOINT, _IFF_RUNNING = 0x1, 0x8, 0x10, 0x40
+
+
+def lan_interfaces():
+    """[(address, broadcast)] for every IPv4 network this computer is really on (Linux).
+    Skips loopback and point-to-point links: VPN tunnels (WireGuard, tun) are point-to-point, and
+    their address is not on the Wi-Fi/Ethernet network the other devices share. Empty elsewhere."""
+    try:
+        import fcntl
+        import ipaddress
+        import struct
+    except ImportError:
+        return []
+    found = []
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        for _, name in socket.if_nameindex():
+            req = struct.pack("256s", name.encode()[:15])
+            try:
+                flags = struct.unpack("H", fcntl.ioctl(s.fileno(), 0x8913, req)[16:18])[0]   # SIOCGIFFLAGS
+                if (flags & (_IFF_UP | _IFF_RUNNING)) != (_IFF_UP | _IFF_RUNNING):
+                    continue
+                if flags & (_IFF_LOOPBACK | _IFF_POINTOPOINT):
+                    continue
+                addr = socket.inet_ntoa(fcntl.ioctl(s.fileno(), 0x8915, req)[20:24])     # SIOCGIFADDR
+                mask = socket.inet_ntoa(fcntl.ioctl(s.fileno(), 0x891b, req)[20:24])     # SIOCGIFNETMASK
+            except OSError:
+                continue    # down, or no IPv4 address
+            net = ipaddress.IPv4Network("%s/%s" % (addr, mask), strict=False)
+            found.append((addr, str(net.broadcast_address)))
+    except OSError:
+        return []
+    finally:
+        s.close()
+    return found
+
+
 def local_addresses():
+    nics = lan_interfaces()
+    if nics:
+        # Don't ask "which way would I go to 10.255.255.255?": behind a VPN the answer is the
+        # tunnel, and broadcasts/scans then go into the VPN instead of onto this network.
+        return sorted({a for a, _ in nics})
     addrs = set()
     try:
         probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -146,9 +188,14 @@ def discover(self_id, timeout=1.2):
     s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
     s.settimeout(0.2)
     targets = {"255.255.255.255", "127.0.0.1"}
-    for ip in local_addresses():
-        parts = ip.split(".")
-        targets.add(".".join(parts[:3] + ["255"]))  # usual /24 home network
+    nics = lan_interfaces()
+    # Each network's own broadcast address leaves on that network's card, VPN or not;
+    # 255.255.255.255 follows the default route, which a VPN points into its tunnel.
+    targets.update(b for _, b in nics)
+    if not nics:
+        for ip in local_addresses():
+            parts = ip.split(".")
+            targets.add(".".join(parts[:3] + ["255"]))  # usual /24 home network
     for t in targets:
         try:
             s.sendto(b"MUZIQMD_DISCOVER", (t, DISCOVERY_PORT))
