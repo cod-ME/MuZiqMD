@@ -2,6 +2,7 @@
 
 One page per release, newest first. The short version of each is in [CHANGELOG.md](../../CHANGELOG.md).
 
+- [MuZiqMD 2.6.1 — Fixes for Windows and VPNs](v2.6.1.md)
 - [MuZiqMD 2.6.0 — Your devices, together](v2.6.0.md)
 - [MuZiqMD 2.5.0 — Smoother Android, smarter stats](v2.5.0.md)
 - [MuZiqMD 2.4.0 — Lighter on every system](v2.4.0.md)

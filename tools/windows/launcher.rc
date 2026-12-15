@@ -1,8 +1,8 @@
 1 ICON "muziqmd.ico"
 1 24 "app.manifest"
 1 VERSIONINFO
-FILEVERSION 2,6,0,0
-PRODUCTVERSION 2,6,0,0
+FILEVERSION 2,6,1,0
+PRODUCTVERSION 2,6,1,0
 BEGIN
   BLOCK "StringFileInfo"
   BEGIN
@@ -11,7 +11,7 @@ BEGIN
       VALUE "CompanyName", "CodME"
       VALUE "FileDescription", "MuZiqMD"
       VALUE "ProductName", "MuZiqMD"
-      VALUE "ProductVersion", "2.6.0"
+      VALUE "ProductVersion", "2.6.1"
       VALUE "LegalCopyright", "CodME"
     END
   END

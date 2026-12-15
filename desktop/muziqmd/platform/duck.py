@@ -231,6 +231,59 @@ class _LinuxMeter:
             pass
 
 
+# ---- Windows: COM objects are let go of on the listening thread, never elsewhere ----
+# comtypes releases a COM object when Python frees it, on whatever thread that happens. COM objects caught
+# in reference cycles are freed by Python's garbage collector, which runs on whichever thread happens to set
+# it off: the library scan, the waveform worker… Releasing them there crashed MuZiqMD on Windows (an access
+# violation in comtypes' Release, a minute or two after starting, with automatic volume on). So on any other
+# thread the object is kept, and the listening thread — where it was made — releases it a moment later.
+_com_owner = None          # the listening thread, while COM is set up there
+_com_epoch = 0             # one per time COM is set up; objects from an earlier one are never released
+_com_later = []            # (epoch, object) let go of on other threads
+_com_lock = threading.Lock()
+
+
+def _guard_com_releases():
+    try:
+        from comtypes._post_coinit.unknwn import _compointer_base
+    except ImportError:                       # older comtypes
+        from comtypes import _compointer_base
+    if getattr(_compointer_base, "_muziqmd_guard", False):
+        return
+    plain = _compointer_base.__del__
+
+    def __del__(self):
+        if threading.get_ident() == _com_owner:
+            plain(self)
+        elif self:                            # (a null pointer has nothing to release)
+            with _com_lock:
+                _com_later.append((_com_epoch, self))     # kept alive until the listening thread releases it
+    _compointer_base.__del__ = __del__
+    _compointer_base._muziqmd_guard = True
+
+
+def _release_later_ones():
+    """On the listening thread: release what other threads let go of (Python calls __del__ only once per
+    object, so after this the object just goes away)."""
+    if not _com_later:
+        return 0
+    with _com_lock:
+        later = _com_later[:]
+        del _com_later[:]
+    n = 0
+    for epoch, p in later:
+        if epoch != _com_epoch:
+            continue                          # its COM has been shut down: releasing it now would crash
+        try:
+            if p and not type(p)._com_shutting_down:
+                p.Release()
+                n += 1
+            p.value = None                    # never released twice
+        except Exception:  # noqa: BLE001
+            pass
+    return n
+
+
 class _WindowsMeter:
     name = "Windows audio sessions"
 
@@ -246,6 +299,11 @@ class _WindowsMeter:
             comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
         except OSError:
             pass                      # already set up for this thread
+        global _com_owner, _com_epoch
+        _guard_com_releases()
+        with _com_lock:
+            _com_epoch += 1
+            _com_owner = threading.get_ident()
         self.sessions = []
         from pycaw.pycaw import AudioUtilities, IAudioMeterInformation
         self.AU, self.IM = AudioUtilities, IAudioMeterInformation
@@ -312,6 +370,11 @@ class _WindowsMeter:
     def levels(self, want_mic):
         if time.monotonic() - getattr(self, "listed", 0) > 2.0:
             self._relist(want_mic)
+            # the session list just replaced is garbage now: collect it here, on this thread, rather than
+            # wherever the garbage collector next happens to run (the young generations only: quick)
+            import gc
+            gc.collect(1)
+        _release_later_ones()
         out = []
         for key, meter, name in self.sessions:
             try:
@@ -332,10 +395,16 @@ class _WindowsMeter:
 
     def close(self):
         # let go of every COM object here, in the thread that made them, then of COM itself
+        global _com_owner, _com_epoch
         self.sessions = []
         self._mic = None
         import gc
         gc.collect()
+        _release_later_ones()
+        with _com_lock:
+            _com_owner = None         # from now on nothing more is released (it would crash once COM is gone)
+            _com_epoch += 1
+            del _com_later[:]
         try:
             import comtypes
             comtypes.CoUninitialize()

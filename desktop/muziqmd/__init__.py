@@ -4,4 +4,4 @@ AUTHOR = "CodME"
 try:
     from ._version import VERSION
 except ImportError:  # running from a source checkout
-    VERSION = "2.6.0"
+    VERSION = "2.6.1"

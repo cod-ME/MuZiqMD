@@ -1,5 +1,9 @@
 # What's new in MuZiqMD
 
+## 2.6.1
+- Windows: fixed MuZiqMD closing by itself a minute or two after it starts when automatic volume is on. The crash reports showed the cause: the Windows sound objects that automatic volume uses to listen to other apps could be cleaned up by another part of the app (while it scanned your library or drew a waveform), which Windows doesn't allow. They're now always let go of by automatic volume itself.
+- Linux: finding your other devices works with a VPN on (Mullvad, WireGuard and others, when the VPN allows local network sharing). The search now goes out on your Wi-Fi or Ethernet network instead of into the VPN tunnel.
+
 ## 2.6.0
 - Your devices: paired devices on the same network now stay connected, shown by a green button with the device's name on the player bar (Now playing on Android). Sync now sits right next to it. Pairing from either device pairs both, and the phone accepts connections too, so phones and computers can pair with each other in any direction.
 - Play on another device: pick one of your connected devices from the player bar's Play on button and the music plays there, from this device's library, without the other device needing the files. This device stays the remote: play, pause, seek, skip and volume; the other device's own Next and Previous buttons skip too.
