@@ -11,15 +11,15 @@ jobs:
       QT_QPA_PLATFORM: offscreen
       MUZIQMD_AUDIO: "null"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg libegl1 libxkbcommon0 libgl1 libdbus-1-3
-          pip install PySide6 av numpy mutagen pyflakes
+          pip install PySide6 av numpy mutagen pyflakes pillow
       - name: Lint
         run: cd desktop && python -m pyflakes muziqmd | grep -v "imported but unused\|_vendor" | tee lint.txt && test ! -s lint.txt
       - name: Sample music
@@ -32,26 +32,26 @@ jobs:
   phone-ui:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: "20"
+          node-version: "24"
       - name: Check the scripts parse
         run: for f in ui/js/*.js; do node --check "$f" || exit 1; done
 
   android:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: "17"
-      - uses: actions/setup-python@v5
+          java-version: "21"
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - name: Build the APK (debug key)
+      - name: Build the APK (throwaway key)
         run: |
           pip install cryptography
-          sh tools/fetch_android_tools.sh
+          python android/build.py --have-tools || sh tools/fetch_android_tools.sh
           MUZIQMD_KEYSTORE=/tmp/ci.p12 python android/build.py

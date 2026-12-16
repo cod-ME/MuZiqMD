@@ -1,0 +1,47 @@
+# After you publish a release: builds the Android app the way F-Droid will (Debian trixie, OpenJDK 21,
+# build-tools 34.0.0) and checks that your signed APK on the release matches it byte for byte.
+# Green: F-Droid will publish your signed APK for this version. Red: F-Droid won't publish this
+# version until it matches (see packaging/fdroid/README.md, "If the check fails").
+name: F-Droid reproducibility check
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to check (for example v2.7.0)
+        required: true
+
+jobs:
+  reproduce:
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - name: The tools F-Droid's build server has
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq git ca-certificates curl openjdk-21-jdk-headless python3 sdkmanager apksigner apksigcopier >/dev/null
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Android SDK build-tools 34.0.0 and platform 34
+        run: |
+          sdk="$HOME/android-sdk"
+          yes | sdkmanager --sdk_root="$sdk" "build-tools;34.0.0" "platforms;android-34" >/dev/null
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+
+      - name: Build the unsigned APK, as F-Droid does
+        run: python3 android/build.py --unsigned
+
+      - name: Compare with the APK on the release
+        run: |
+          ver="$(cat VERSION)"
+          curl -fsSL -o release.apk "https://github.com/${{ github.repository }}/releases/download/$TAG/MuZiqMD-$ver.apk"
+          apksigner verify --print-certs release.apk | grep "SHA-256"
+          apksigcopier compare release.apk --unsigned "dist/MuZiqMD-$ver-unsigned.apk"
+          echo "Matches: F-Droid can publish your signed MuZiqMD-$ver.apk."
