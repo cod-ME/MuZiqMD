@@ -32,7 +32,7 @@ class Link:
         self.lock = threading.RLock()
         self.on_change = None        # callback() when the set of connected devices changes (any thread)
         self.guest = None            # the GUI's guest player: .play(data, sender) .cmd(cmd, arg, sender) .state()
-        self.remote_control = None   # callback(cmd, sender) a device we play on asks us to skip (next / prev)
+        self.remote_control = None   # callback(cmd, sender) a device we play on: skip (next / prev), or it "left"
         self._stop = threading.Event()
         self._wake = threading.Event()
         self._last_set = frozenset()
@@ -155,13 +155,15 @@ class Link:
             return 200, {"ok": True}
         if path == "/link/cmd":
             cmd = data.get("cmd")
-            if cmd in ("next", "prev"):
+            if cmd in ("next", "prev", "left"):     # from a device we play on: skip, or "it's playing its own music"
                 if self.remote_control:
                     self.remote_control(cmd, sender)
                 return 200, {"ok": True}
+            # for us as its speaker; the answer says whether we still are (so its Play can take us back)
+            st = self.guest.state(sid) if self.guest else None
             if self.guest:
                 self.guest.cmd(cmd, data.get("arg"), sender)
-            return 200, {"ok": True}
+            return 200, {"ok": True, "session": bool(st and st.get("session"))}
         return 404, {"error": "not found"}
 
     def _pair_back(self, sender, ip):
@@ -273,7 +275,7 @@ class Link:
 
     # ---- asking the device we play on to do something ----
     def tell(self, peer, cmd, timeout=4):
-        """A guest player telling the device that controls it to skip (next / prev)."""
+        """A guest player telling the device that controls it to skip (next / prev), or that it "left"."""
         import json
         url = "http://%s:%s/link/cmd" % (peer["host"], peer.get("port") or DEFAULT_PORT)
         try:

@@ -4,7 +4,17 @@ that sends the songs to an output (another MuZiqMD, a DLNA TV, a Chromecast) ins
 The player keeps its queue and doesn't know the difference: when the song on the other device ends,
 this engine starts the next one there (like the gapless hand-over of the real engine) and reports it.
 Everything that talks to the network happens on one worker thread, in order.
+
+Who's in charge, when this computer plays on another MuZiqMD: whoever acted last.
+- Play, a new song or a seek here sends the song there (again), even if the other device has gone its
+  own way since: it puts its own music aside and plays this.
+- Choosing their own music over there takes the device back: it tells us at once ("left"), or we find
+  out at the next check ("gone"). The music stops here too, keeping its place, and Play takes it back.
+- The other device's play, pause, seek and volume act on the music together with ours (we follow it
+  every second); its Next / Previous come here, because the queue is here.
+- If it stops answering, the music comes back to this computer (lost).
 """
+import base64
 import os
 import queue
 import threading
@@ -24,11 +34,14 @@ class RemoteEngine(QObject):
     slept = Signal()
     device_changed = Signal(str)
     lost = Signal(str)                 # the output stopped answering: go back to this computer
+    away = Signal(str)                 # the other device went its own way (its own music): stopped, place kept
+    notice = Signal(str)               # something to tell you about the other device
 
-    def __init__(self, output, link, art_for=None):
+    def __init__(self, output, link, art_for=None, wave_for=None):
         super().__init__()
-        self.out, self.link, self.art_for = output, link, art_for
-        self.snap = {"playing": False, "pos": 0.0, "dur": 0.0, "id": None, "device": output.name, "rate": 0}
+        self.out, self.link, self.art_for, self.wave_for = output, link, art_for, wave_for
+        self.snap = {"playing": False, "pos": 0.0, "dur": 0.0, "id": None, "device": output.name, "rate": 0,
+                     "loading": False}
         self.lock = threading.Lock()
         self.cmds = queue.Queue()
         self.cur = None            # spec playing there
@@ -39,6 +52,9 @@ class RemoteEngine(QObject):
         self.sleep_at = 0.0
         self.vol_pending = None
         self.closed = False
+        self.parked = None         # the song we were playing there when it went its own way (Play sends it again)
+        self.claimed_at = 0.0      # when we last sent it a song (it may not have taken it in yet)
+        self.told_blocked = False
         self.thread = threading.Thread(target=self._run, daemon=True, name="muziqmd-remote")
         self.thread.start()
 
@@ -46,9 +62,16 @@ class RemoteEngine(QObject):
     def state(self):
         with self.lock:
             s = dict(self.snap)
-        if s["playing"]:
+        # the position runs on between checks, but not while the other device is still loading the song:
+        # the seek bar and its waveform would run ahead of what you hear, then jump back
+        if s["playing"] and not s.get("loading"):
             s["pos"] = min(s["dur"] or 1e9, s["pos"] + (time.monotonic() - s.get("at", time.monotonic())))
         return s
+
+    @property
+    def is_away(self):
+        """The other device is playing its own music now (we're stopped, keeping our place)."""
+        return self.cur is None and self.parked is not None
 
     def _set(self, **kw):
         with self.lock:
@@ -56,7 +79,8 @@ class RemoteEngine(QObject):
             self.snap["at"] = time.monotonic()
 
     def load(self, spec, play=True, start=0.0):
-        self._set(id=spec["id"], pos=float(start or 0), dur=float(spec.get("dur") or 0), playing=bool(play))
+        self._set(id=spec["id"], pos=float(start or 0), dur=float(spec.get("dur") or 0), playing=bool(play),
+                  loading=bool(play))
         self.cmds.put(("load", spec, play, start))
 
     def set_next(self, spec, crossfade=0.0):
@@ -77,6 +101,10 @@ class RemoteEngine(QObject):
     def seek(self, t):
         self._set(pos=float(t))
         self.cmds.put(("seek", float(t)))
+
+    def go_away(self, why):
+        """The other device told us it's playing its own music now."""
+        self.cmds.put(("away", why))
 
     def set_volume(self, v):
         # a dragged slider sends dozens: only the last one goes out
@@ -143,7 +171,7 @@ class RemoteEngine(QObject):
     def _do_load(self, spec, play, start):
         if self.cur is not None and self.cur is not spec:
             self._finish(False)
-        self.cur = spec
+        self.cur, self.parked = spec, None
         self.listened, self.last_pos = 0.0, None
         url, mime = self._url(spec)
         meta = self._meta(spec)
@@ -151,9 +179,33 @@ class RemoteEngine(QObject):
         art = self._art(spec, self._host())
         if art:
             meta["art"] = art
+        self.claimed_at = time.monotonic()
         self.out.load(url, meta, start, play)
         self.started.emit(spec["id"])
         self.state_changed.emit(bool(play))
+        if self.wave_for and hasattr(self.out, "send_wave"):
+            threading.Thread(target=self._wave_job, args=(spec, url), daemon=True, name="muziqmd-remote-wave").start()
+
+    def _wave_job(self, spec, url):
+        """The song's waveform for the other device's seek bar (worked out here, where the file is; from
+        the cache after the first time). It follows the song a moment later."""
+        try:
+            peaks = self.wave_for(spec)
+        except Exception:  # noqa: BLE001 - no waveform, then
+            peaks = None
+        if peaks is None or self.closed:
+            return
+        data = bytes(int(max(0.0, min(1.0, float(v))) * 255) for v in peaks)
+        self.cmds.put(("wave", spec["id"], url, base64.b64encode(data).decode("ascii")))
+
+    def _go_away(self, why):
+        if self.cur is None:
+            return
+        self._finish(False)
+        self.parked, self.cur = self.cur, None
+        self._set(playing=False, loading=False)
+        self.state_changed.emit(False)
+        self.away.emit(why)
 
     def _finish(self, natural):
         cur = self.cur
@@ -166,7 +218,7 @@ class RemoteEngine(QObject):
         self._finish(True)
         nxt, self.nxt = self.nxt, None
         if nxt is not None:
-            self._set(id=nxt["id"], pos=0.0, dur=float(nxt.get("dur") or 0), playing=True)
+            self._set(id=nxt["id"], pos=0.0, dur=float(nxt.get("dur") or 0), playing=True, loading=True)
             self.cur = None
             try:
                 self._do_load(nxt, True, 0.0)
@@ -182,10 +234,15 @@ class RemoteEngine(QObject):
         st = self.out.status()
         self.misses = 0
         if st.get("gone"):
-            # someone started their own music on that device
-            self._set(playing=False)
-            self.state_changed.emit(False)
+            if time.monotonic() - self.claimed_at < 4:
+                return               # it hasn't taken in the song we just sent
+            # someone chose their own music on that device (or its app was restarted)
+            self._go_away("%s is playing its own music now. Press Play to take it back." % self.out.name)
             return
+        if st.get("blocked") and not self.told_blocked:
+            self.notice.emit("%s can’t start playing while MuZiqMD isn’t open on it (an Android rule). "
+                             "Open MuZiqMD there, or tap Play in its notification." % self.out.name)
+        self.told_blocked = bool(st.get("blocked"))
         playing = st["state"] in (PLAYING, LOADING)
         pos = st["pos"]
         if st["state"] == PLAYING and self.last_pos is not None:
@@ -194,9 +251,11 @@ class RemoteEngine(QObject):
                 self.listened += d
         self.last_pos = pos if st["state"] == PLAYING else self.last_pos
         was = self.state()["playing"]
-        kw = {"playing": playing}
+        kw = {"playing": playing, "loading": st["state"] == LOADING}
         if st["state"] != LOADING:
             kw["pos"] = pos
+        else:
+            kw["pos"] = self.state()["pos"]       # hold still where it is until the song gets going there
         if st.get("dur"):
             kw["dur"] = st["dur"]
         self._set(**kw)
@@ -232,8 +291,24 @@ class RemoteEngine(QObject):
                             self.failed.emit(cmd[1]["id"], str(e))
                     elif c == "play":
                         if self.cur is None:
+                            if self.parked is not None:
+                                # it went its own way: Play sends our song again, from where we were
+                                spec = self.parked
+                                self._set(loading=True)
+                                try:
+                                    self._do_load(spec, True, self.state()["pos"])
+                                except (OutputError, OSError) as e:
+                                    self.failed.emit(spec["id"], str(e))
                             continue
-                        self.out.play()
+                        if self.out.play() is False:
+                            # it isn't playing for us any more and we hadn't heard yet: Play takes it back all the same
+                            kept = self.listened
+                            try:
+                                self._do_load(self.cur, True, self.state()["pos"])
+                            except (OutputError, OSError) as e:
+                                self.failed.emit(self.cur["id"], str(e))
+                            self.listened = kept
+                            continue
                         self.state_changed.emit(True)
                     elif c == "pause":
                         self.out.pause()
@@ -249,6 +324,15 @@ class RemoteEngine(QObject):
                         v, self.vol_pending = self.vol_pending, None
                         if v is not None:
                             self.out.set_volume(v)
+                    elif c == "away":
+                        self._go_away(cmd[1])
+                    elif c == "wave":
+                        if self.cur is not None and self.cur["id"] == cmd[1]:
+                            try:
+                                self.out.send_wave(cmd[2], cmd[3])
+                            except (OutputError, OSError):
+                                pass         # just no waveform there
+                        continue
                     next_poll = min(next_poll, time.monotonic() + 0.6)
                     continue
                 if self.sleep_at and time.monotonic() >= self.sleep_at:
@@ -258,7 +342,8 @@ class RemoteEngine(QObject):
                     self.slept.emit()
                     self.state_changed.emit(False)
                 if self.cur is not None and time.monotonic() >= next_poll:
-                    next_poll = time.monotonic() + 1.0
+                    # while it loads, check more often: the bar starts moving when the music does
+                    next_poll = time.monotonic() + (0.4 if self.snap.get("loading") else 1.0)
                     self._poll()
             except (OutputError, OSError) as e:
                 self.misses += 1

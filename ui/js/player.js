@@ -436,6 +436,8 @@ class NativeEngine {
       if (!s.sleepMode && this.p.sleep) this.p.sleepFired();
     }
     if (s.events && s.events !== prev.events) this.p.state.refresh();
+    if ((s.gw || 0) !== (prev.gw || 0)) this.p.emit('wave');      // the device we play for sent its song's waveform
+    if (s.notice) this.p.emit('notice');                          // something to tell you (shown once)
     this.p.emit('time');
   }
 }

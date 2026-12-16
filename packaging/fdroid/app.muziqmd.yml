@@ -8,7 +8,6 @@ Categories:
   - Audiobook
   - Local Media Player
   - Lyrics
-  - Multimedia
   - Podcast
 License: GPL-3.0-or-later
 AuthorName: CodME
@@ -25,7 +24,7 @@ Binaries: https://github.com/cod-ME/MuZiqMD/releases/download/v%v/MuZiqMD-%v.apk
 Builds:
   - versionName: 2.7.0
     versionCode: 20700
-    commit: v2.7.0
+    commit: 4f254d6b5ab02dd6adf96c70b8166345132a1853
     sudo:
       - apt-get update
       - apt-get install -y openjdk-21-jdk-headless python3

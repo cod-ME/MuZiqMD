@@ -2,6 +2,7 @@
 
 One page per release, newest first. The short version of each is in [CHANGELOG.md](../../CHANGELOG.md).
 
+- [MuZiqMD 2.7.1 — Playing on your other devices, fixed](v2.7.1.md)
 - [MuZiqMD 2.7.0 — Listening for voices](v2.7.0.md)
 - [MuZiqMD 2.6.1 — Fixes for Windows and VPNs](v2.6.1.md)
 - [MuZiqMD 2.6.0 — Your devices, together](v2.6.0.md)

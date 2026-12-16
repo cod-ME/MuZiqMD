@@ -186,6 +186,10 @@ public final class PlayerCore implements AudioManager.OnAudioFocusChangeListener
     long nextPoll;
     volatile boolean polling;
     int misses;
+    volatile boolean remoteAway;        // the device we play on went its own way: stopped here, place kept; Play takes it back
+    volatile boolean remoteLoading;     // it's still getting the song: the position waits for it
+    long remoteLoadedAt;                // when we last sent it a song (it may not have taken it in yet)
+    boolean remoteToldBlocked;
     PowerManager.WakeLock castLock;
     final java.util.concurrent.ExecutorService outWorker = java.util.concurrent.Executors.newSingleThreadExecutor();
     // ---- playing for another device (this phone as its speaker) ----
@@ -194,6 +198,21 @@ public final class PlayerCore implements AudioManager.OnAudioFocusChangeListener
     List<Item> savedQueue;
     int savedIndex = -1;
     double savedPos;
+    volatile long guestSeen;            // when the device we play for last checked on us
+    volatile String guestWave;          // the waveform it sent for its song (base64), and for which address
+    volatile String guestWaveUrl;
+    volatile int guestWaves;            // counts them, so the page knows to show a new one
+    static final long GUEST_QUIET_MS = 30_000;
+    // ---- Android 12+: starting to play from the background ----
+    volatile boolean playBlocked;       // Android didn't let us start (the app wasn't on screen): tap play to start
+    boolean holdForeground;             // between two songs of a handover: don't leave the foreground
+
+    /** The playback service stays in the foreground (see PlayerService.update). */
+    boolean keepForeground() {
+        // also while a call (or another app) has the sound for a moment and the music waits to go on:
+        // leaving the foreground then means Android won't let it start again afterwards
+        return snapPlaying || wantPlay || guest != null || holdForeground || resumeOnFocus;
+    }
 
     AudioFocusRequest focusRequest;
 
@@ -364,7 +383,7 @@ public final class PlayerCore implements AudioManager.OnAudioFocusChangeListener
     }
 
     synchronized void setQueue(JSONObject o) throws Exception {
-        if (guest != null) { guest = null; savedQueue = null; }   // your own music: no longer the other device's speaker
+        if (guest != null) guestLeave(false);   // your own music: no longer the other device's speaker
         saveQueue(o.toString());
         JSONArray items = o.getJSONArray("items");
         List<Item> q = new ArrayList<>(items.length());
@@ -468,6 +487,7 @@ public final class PlayerCore implements AudioManager.OnAudioFocusChangeListener
     void startCurrent() {
         if (cur == null || !cur.prepared) { if (cur != null) cur.wantStart = true; return; }
         if (!requestFocus()) return;
+        if (!mayStart()) return;
         try { cur.mp.start(); } catch (Exception e) { Log.e(TAG, "start failed", e); return; }
         cur.started = true;
         snapPlaying = true;
@@ -485,6 +505,29 @@ public final class PlayerCore implements AudioManager.OnAudioFocusChangeListener
         updateSession();
         prepareNextSoon();
         waveAhead();
+    }
+
+    /** Android 12 and later don't let an app that isn't on screen start playing by itself (a command from
+     *  another device, say), and crashed the app when it tried. So the foreground comes first: if Android
+     *  says no, the music stays paused, the notification offers its play button (a tap there is allowed),
+     *  and a device we play for hears about it. */
+    boolean mayStart() {
+        wantPlay = true;
+        boolean was = playBlocked;
+        playBlocked = false;
+        if (PlayerService.ensure(ctx)) {
+            if (was) refreshUi();
+            return true;
+        }
+        wantPlay = false;
+        if (cur != null) cur.wantStart = false;
+        playBlocked = true;
+        abandonFocus();
+        updateSession();
+        PlayerService.showIdle(ctx);         // "Tap play to start", with the play button
+        PlayerWidget.updateAll(ctx);
+        notifyPage();
+        return false;
     }
 
     /** Work out the seek bar's waveform for this song and the next while they play, at low priority,
@@ -876,7 +919,15 @@ public final class PlayerCore implements AudioManager.OnAudioFocusChangeListener
     public void onAudioFocusChange(int change) {
         switch (change) {
             case AudioManager.AUDIOFOCUS_LOSS: hasFocus = false; pause(); break;
-            case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT: { hasFocus = false; boolean was = snapPlaying; pause(); resumeOnFocus = was; break; }
+            case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT: {
+                hasFocus = false;
+                boolean was = snapPlaying;
+                holdForeground = was;           // (pause() would leave the foreground before resumeOnFocus is set)
+                pause();
+                resumeOnFocus = was;
+                holdForeground = false;
+                break;
+            }
             case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK: duck = 0.25f; gains(); break;
             case AudioManager.AUDIOFOCUS_GAIN:
                 hasFocus = true; duck = 1f; gains();
@@ -1135,6 +1186,8 @@ public final class PlayerCore implements AudioManager.OnAudioFocusChangeListener
             wifi(false);
         }
         out = o;
+        remoteAway = false;
+        remoteLoading = false;
         version++;
         if (index >= 0 && index < queue.size()) load(index, playing, pos);
         updateSession();
@@ -1199,6 +1252,9 @@ public final class PlayerCore implements AudioManager.OnAudioFocusChangeListener
         remoteItem = it;
         remoteListened = 0;
         remoteLastPos = -1;
+        remoteAway = false;
+        remoteLoading = play;
+        remoteLoadedAt = System.currentTimeMillis();
         snapPos = start;
         snapDur = it.dur;
         snapPlaying = play;
@@ -1212,7 +1268,8 @@ public final class PlayerCore implements AudioManager.OnAudioFocusChangeListener
                 JSONObject meta = metaFor(it);
                 if (u[1] != null) meta.put("art", u[1]);
                 o.load(u[0], meta, start, play);
-                nextPoll = System.currentTimeMillis() + 800;
+                nextPoll = System.currentTimeMillis() + 500;
+                if (o instanceof Outputs.Peer && !it.remote()) sendWave((Outputs.Peer) o, it, u[0]);
             } catch (final Exception e) {
                 Log.w(TAG, "couldn't play on " + o.name, e);
                 main.post(new Runnable() { @Override public void run() { lost(o, e.getMessage()); } });
@@ -1224,13 +1281,38 @@ public final class PlayerCore implements AudioManager.OnAudioFocusChangeListener
         refreshUi();
     }
 
+    /** The song's waveform for the other device's seek bar (worked out here, where the file is; cached after
+     *  the first time). It follows the song a moment later. */
+    void sendWave(final Outputs.Peer o, final Item it, final String url) {
+        waver.execute(new Runnable() { @Override public void run() {
+            try {
+                final byte[] w = Media.waveform(ctx.getFilesDir(), it.path);
+                if (w == null) return;
+                outWorker.execute(new Runnable() { @Override public void run() {
+                    if (o != out || remoteItem != it) return;
+                    try { o.sendWave(url, android.util.Base64.encodeToString(w, android.util.Base64.NO_WRAP)); } catch (Exception ignored) { }
+                } });
+            } catch (Exception ignored) { }
+        } });
+    }
+
     void remotePlay() {
         final Outputs.Output o = out;
+        // it went its own way (or this is the first Play): send the song again, from our place
         if (remoteItem == null) { load(index, true, snapPos); return; }
         snapPlaying = true; wantPlay = true;
         castAwake(true);
         PlayerService.ensure(ctx);
-        outWorker.execute(new Runnable() { @Override public void run() { try { o.play(); } catch (Exception e) { Log.w(TAG, "play failed", e); } } });
+        outWorker.execute(new Runnable() { @Override public void run() {
+            try {
+                if (o instanceof Outputs.Peer && !((Outputs.Peer) o).playInSession()) {
+                    // it isn't playing for us any more (its own music, or it was restarted) and we hadn't heard:
+                    // Play takes it back all the same
+                    main.post(new Runnable() { @Override public void run() { if (o == out) reclaim(); } });
+                }
+                else o.play();
+            } catch (Exception e) { Log.w(TAG, "play failed", e); }
+        } });
         main.removeCallbacks(ticker);
         main.post(ticker);
         updateSession();
@@ -1247,9 +1329,17 @@ public final class PlayerCore implements AudioManager.OnAudioFocusChangeListener
         refreshUi();
     }
 
+    synchronized void reclaim() {
+        double kept = remoteListened;
+        remoteItem = null;                  // (the listen goes on: not logged twice)
+        load(index, true, snapPos);
+        remoteListened = kept;
+    }
+
     void remoteSeek(final double sec) {
         final Outputs.Output o = out;
         snapPos = sec;
+        if (remoteItem == null) { updateSession(); refreshUi(); return; }    // away: the place to start from when it's taken back
         remoteLastPos = -1;
         outWorker.execute(new Runnable() { @Override public void run() { try { o.seek(sec); } catch (Exception e) { Log.w(TAG, "seek failed", e); } } });
         updateSession();
@@ -1271,10 +1361,12 @@ public final class PlayerCore implements AudioManager.OnAudioFocusChangeListener
     /** About once a second: ask the device where it is; move on when the song has ended there. */
     void remoteTick() {
         if ("time".equals(sleepMode) && sleepAt > 0 && System.currentTimeMillis() >= sleepAt) { sleepMode = null; sleepAt = 0; pause(); refreshUi(); return; }
-        if (snapPlaying) snapPos = Math.min(snapDur > 0 ? snapDur : 1e9, snapPos + tickDelay() / 1000.0);
+        // the position runs on between checks, but not while the other device is still getting the song: the
+        // seek bar and its waveform would run ahead of what you hear there, then jump back
+        if (snapPlaying && !remoteLoading) snapPos = Math.min(snapDur > 0 ? snapDur : 1e9, snapPos + tickDelay() / 1000.0);
         if (polling || remoteItem == null || System.currentTimeMillis() < nextPoll) return;
         polling = true;
-        nextPoll = System.currentTimeMillis() + 1000;
+        nextPoll = System.currentTimeMillis() + (remoteLoading ? 400 : 1000);
         final Outputs.Output o = out;
         outWorker.execute(new Runnable() { @Override public void run() {
             Outputs.Status st = null;
@@ -1294,7 +1386,18 @@ public final class PlayerCore implements AudioManager.OnAudioFocusChangeListener
             return;
         }
         misses = 0;
-        if (s.gone) { snapPlaying = false; wantPlay = false; castAwake(false); refreshUi(); return; }
+        if (s.gone) {
+            if (System.currentTimeMillis() - remoteLoadedAt < 4000) return;   // it hasn't taken in the song we just sent
+            // someone chose their own music there (or its app was restarted)
+            remoteAway(o, o.name + " is playing its own music now. Press play to take it back.");
+            return;
+        }
+        if (s.blocked && !remoteToldBlocked) {
+            lostMessage = o.name + " can’t start playing while MuZiqMD isn’t open on it (an Android rule). Open MuZiqMD there, or tap play in its notification.";
+            notifyPage();
+        }
+        remoteToldBlocked = s.blocked;
+        remoteLoading = Outputs.LOADING.equals(s.state);
         boolean playing = Outputs.PLAYING.equals(s.state) || Outputs.LOADING.equals(s.state);
         if (Outputs.PLAYING.equals(s.state)) {
             if (remoteLastPos >= 0) { double d = s.pos - remoteLastPos; if (d > 0 && d < 5) remoteListened += d; }
@@ -1329,6 +1432,22 @@ public final class PlayerCore implements AudioManager.OnAudioFocusChangeListener
         refreshUi();
     }
 
+    /** The device we play on went its own way: stop there and keep our place; Play sends the song again
+     *  and takes it back (whoever acted last is in charge). */
+    synchronized void remoteAway(Outputs.Output o, String why) {
+        if (o != out || remoteItem == null) return;
+        logPlay(remoteItem, remoteListened, false);
+        remoteItem = null;
+        remoteListened = 0;
+        remoteAway = true;
+        remoteLoading = false;
+        snapPlaying = false; wantPlay = false;
+        castAwake(false);
+        lostMessage = why;
+        updateSession();
+        refreshUi();
+    }
+
     void lost(Outputs.Output o, String why) {
         if (o != out) return;
         Crash.log("lost " + o.name + ": " + why);
@@ -1337,12 +1456,14 @@ public final class PlayerCore implements AudioManager.OnAudioFocusChangeListener
     }
     volatile String lostMessage;
 
-    /** The device we play on asked us to skip (its own buttons). */
-    void remoteSkip(final String cmd, final String fromId) {
+    /** The device we play on asked for something: skip (its own buttons), or it's playing its own music now ("left"). */
+    void remoteRequest(final String cmd, final String fromId) {
         main.post(new Runnable() { @Override public void run() {
             Outputs.Output o = out;
             if (o == null || !o.id.equals("dev:" + fromId)) return;
-            if ("next".equals(cmd)) next(); else prev();
+            if ("left".equals(cmd)) remoteAway(o, o.name + " is playing its own music now. Press play to take it back.");
+            else if ("next".equals(cmd)) next();
+            else if ("prev".equals(cmd)) prev();
             notifyPage();
         } });
     }
@@ -1353,6 +1474,9 @@ public final class PlayerCore implements AudioManager.OnAudioFocusChangeListener
     }
 
     synchronized void guestPlayNow(JSONObject data, JSONObject from) {
+        // stay in the foreground through the handover (pausing your own music would leave it, and Android
+        // won't let a background app back in)
+        holdForeground = true;
         try {
             if (out != null) setOutput(null);
             JSONObject meta = data.optJSONObject("meta");
@@ -1363,6 +1487,10 @@ public final class PlayerCore implements AudioManager.OnAudioFocusChangeListener
                 savedPos = snapPos;
                 if (snapPlaying) pause();
             }
+            guestSeen = System.currentTimeMillis();
+            guestWave = null; guestWaveUrl = null;
+            main.removeCallbacks(guestWatch);
+            main.postDelayed(guestWatch, 5000);
             JSONObject g = new JSONObject();
             g.put("id", from.optString("id")); g.put("name", from.optString("name"));
             g.put("title", meta.optString("title")); g.put("artist", meta.optString("artist")); g.put("album", meta.optString("album"));
@@ -1385,13 +1513,64 @@ public final class PlayerCore implements AudioManager.OnAudioFocusChangeListener
             load(0, data.optBoolean("play", true), data.optDouble("start", 0));
         } catch (Exception e) {
             Log.w(TAG, "couldn't play for another device", e);
+        } finally {
+            holdForeground = false;
         }
+    }
+
+    /** The device we play for went quiet (closed, asleep, off the network): once nothing plays any more,
+     *  stop waiting for it and give you your own music back (paused). Playing on keeps the foreground,
+     *  so this is what lets it go. */
+    final Runnable guestWatch = new Runnable() { @Override public void run() {
+        JSONObject g = guest;
+        if (g == null) return;
+        boolean quiet = System.currentTimeMillis() - guestSeen > GUEST_QUIET_MS;
+        boolean busy = (snapPlaying || wantPlay) && !guestEnded;
+        if (quiet && !busy) {
+            Crash.log("the device playing here went quiet: back to your own music");
+            guestEnd();
+            lostMessage = g.optString("name", "The other device") + " stopped answering, so your own music is back";
+            notifyPage();
+            return;
+        }
+        main.postDelayed(this, 5000);
+    } };
+
+    /** You stopped being the other device's speaker (your own music, or the notification swiped away): it's
+     *  told at once, so it stops there too and keeps its place instead of waiting for us. */
+    synchronized void guestLeave(boolean restore) {
+        JSONObject g = guest;
+        if (g == null) return;
+        Link.the.tell(g, "left");
+        if (restore) { guestEnd(); return; }
+        guest = null;
+        savedQueue = null;
+        guestWave = null; guestWaveUrl = null;
+        main.removeCallbacks(guestWatch);
+    }
+
+    /** The waveform the device we play for sent, if `path` is its song. */
+    String guestWaveFor(String path) {
+        String w = guestWave, u = guestWaveUrl;
+        return w != null && guest != null && path != null && path.equals(u) ? w : null;
     }
 
     void guestCmd(final String cmd, final Object arg, final String fromId) {
         main.post(new Runnable() { @Override public void run() {
             JSONObject g = guest;
             if (g == null || !g.optString("id").equals(fromId)) return;
+            guestSeen = System.currentTimeMillis();
+            if ("wave".equals(cmd)) {
+                JSONObject a = arg instanceof JSONObject ? (JSONObject) arg : null;
+                Item it = current();
+                if (a != null && it != null && it.path.equals(a.optString("url")) && !a.optString("peaks").isEmpty()) {
+                    guestWaveUrl = it.path;
+                    guestWave = a.optString("peaks");
+                    guestWaves++;
+                    notifyPage();
+                }
+                return;
+            }
             double x = 0;
             try { x = arg == null ? 0 : Double.parseDouble(String.valueOf(arg)); } catch (Exception ignored) { }
             switch (cmd) {
@@ -1411,8 +1590,11 @@ public final class PlayerCore implements AudioManager.OnAudioFocusChangeListener
         try {
             JSONObject g = guest;
             if (g == null || !g.optString("id").equals(fromId)) { o.put("state", "stopped"); o.put("session", false); return o; }
+            guestSeen = System.currentTimeMillis();
+            o.put("blocked", playBlocked);
             boolean loading = wantPlay && cur != null && !cur.prepared;
-            o.put("state", snapPlaying || loading ? "playing" : (cur == null ? "stopped" : "paused"));
+            // "loading" while the song is still coming over the network: the other device's seek bar waits for it
+            o.put("state", snapPlaying ? "playing" : loading ? "loading" : (cur == null ? "stopped" : "paused"));
             o.put("pos", snapPos);
             o.put("dur", snapDur);
             o.put("ended", guestEnded);
@@ -1425,6 +1607,8 @@ public final class PlayerCore implements AudioManager.OnAudioFocusChangeListener
     synchronized void guestEnd() {
         if (guest == null) return;
         guest = null;
+        guestWave = null; guestWaveUrl = null;
+        main.removeCallbacks(guestWatch);
         if (cur != null) { try { if (cur.prepared && cur.mp.isPlaying()) cur.mp.pause(); } catch (Exception ignored) { } }
         dropNext();
         release(cur);
@@ -1494,7 +1678,10 @@ public final class PlayerCore implements AudioManager.OnAudioFocusChangeListener
         sb.append(",\"sleepAt\":").append(sleepAt);
         sb.append(",\"eqBands\":").append(eq == null ? 0 : eq.getNumberOfBands());
         Outputs.Output o = out;
-        sb.append(",\"output\":").append(o == null ? "null" : o.describe().toString());
+        JSONObject od = o == null ? null : o.describe();
+        if (od != null && remoteAway) { try { od.put("away", true); } catch (Exception ignored) { } }
+        sb.append(",\"output\":").append(od == null ? "null" : od.toString());
+        sb.append(",\"gw\":").append(guestWaves);
         JSONObject g = guest;
         sb.append(",\"guest\":").append(g == null ? "null" : g.toString());
         String n = lostMessage;

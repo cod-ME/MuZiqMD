@@ -332,7 +332,7 @@ final class Link {
         return true;
     }
 
-    /** The phone as a speaker, skipping: tell the device that controls it (next / prev). */
+    /** The phone as a speaker: tell the device that controls it to skip (next / prev), or that we "left". */
     void tell(final JSONObject from, final String cmd) {
         pool.execute(new Runnable() { @Override public void run() {
             try {
@@ -518,9 +518,16 @@ final class Link {
             }
             case "/link/cmd": {
                 String cmd = data.optString("cmd");
-                if ("next".equals(cmd) || "prev".equals(cmd)) MuzApp.app.player.remoteSkip(cmd, sid);
-                else MuzApp.app.player.guestCmd(cmd, data.opt("arg"), sid);
-                return new Object[]{200, "{\"ok\":true}"};
+                // from a device we play on: skip, or it's playing its own music now ("left")
+                if ("next".equals(cmd) || "prev".equals(cmd) || "left".equals(cmd)) {
+                    MuzApp.app.player.remoteRequest(cmd, sid);
+                    return new Object[]{200, "{\"ok\":true}"};
+                }
+                // for us as its speaker; the answer says whether we still are (so its Play can take us back)
+                JSONObject g = MuzApp.app.player.guest;
+                boolean session = g != null && g.optString("id").equals(sid);
+                MuzApp.app.player.guestCmd(cmd, data.opt("arg"), sid);
+                return new Object[]{200, "{\"ok\":true,\"session\":" + session + "}"};
             }
             default: return new Object[]{404, "{\"error\":\"not found\"}"};
         }

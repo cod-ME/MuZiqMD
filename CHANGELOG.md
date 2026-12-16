@@ -1,5 +1,11 @@
 # What's new in MuZiqMD
 
+## 2.7.1
+- Android: fixed MuZiqMD crashing when another device started or resumed music on the phone while MuZiqMD wasn't on screen. Android (since version 12) doesn't let an app start playing by itself from the background. The phone now stays ready the whole time it plays for another device, paused included; if Android still says no, the music waits on the phone with "Tap play to start" in its notification, and the other device tells you to open MuZiqMD there. Music that pauses for a phone call is also kept ready to carry on afterwards.
+- Playing on another device: whoever acted last is in charge, so the two devices no longer lose track of each other. Pick your own music on the device that's playing, and the device the music came from stops too ("… is playing its own music") and keeps its place; press Play there to take the other device back, from where it was. Before, it couldn't until the app on the other device was closed and opened again.
+- The device that's playing for another gets its own music back (paused) when the other one goes away (closed, asleep, off the network) and the song has finished, and on Android when you swipe away its notification.
+- The waveform: the device playing for another now shows the song's waveform in its seek bar (sent by the device the song comes from), and the device the music comes from no longer runs ahead while the other one is still loading the song.
+
 ## 2.7.0
 - Lower the music when someone talks to you: this never worked before, on any device (the microphone only counted while another app was recording). MuZiqMD now listens for voices while music plays, measures how loud they are, and turns the music down until they stop. Nothing is recorded. On Android it's new too: it explains what the microphone is for and that it uses more battery before it starts. Works best with headphones; with speakers, a voice has to be louder than the music.
 - A threshold slider for automatic volume: set how loud a voice (and on the desktop, another app) has to be before the music goes down. The slider shows the level live, so you can set it while someone talks.

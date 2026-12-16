@@ -29,4 +29,5 @@ Thumbs.db
 *.jks
 *.p12
 
+# your own push script (it may hold a token)
 git-push.sh

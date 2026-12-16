@@ -140,6 +140,9 @@ final class LocalApi {
                 case "/api/meta": return json(meta(u.getQueryParameter("path")).toString());
                 case "/api/waveform": {
                     String path = u.getQueryParameter("path");
+                    // a song another device plays through this phone: the waveform it sent
+                    String sent = MuzApp.app.player.guestWaveFor(path);
+                    if (sent != null) return json("{\"peaks\":" + JSONObject.quote(sent) + "}");
                     if (path == null || !allowed(path) || !new File(path).isFile()) throw new HttpError(404, "no file");
                     byte[] w = Media.waveform(act.getFilesDir(), path);
                     if (w == null) throw new HttpError(404, "no audio");

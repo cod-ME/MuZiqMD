@@ -123,9 +123,15 @@ function seekBar() {
   el.load = () => {
     const s = P().current;
     el.setWave(null); el.setChapters([]);
-    if (!s || s.remote) return;
+    if (!s) return;
     waveformOf(s).then(pk => { if (P().current === s) el.setWave(pk); }).catch(() => {});
+    if (s.remote) return;
     chaptersOf(s).then(ch => { if (P().current === s) el.setChapters(ch); }).catch(() => {});
+  };
+  // a waveform sent by the device this phone plays for (it comes a moment after the song)
+  el.loadWave = () => {
+    const s = P().current;
+    if (s && s.remote) waveformOf(s).then(pk => { if (P().current === s && pk) el.setWave(pk); }).catch(() => {});
   };
   return el;
 }
@@ -236,7 +242,7 @@ export function mountBar(el) {
     el.classList.toggle('elsewhere', !!(st.output || linkStatus().output));
     if (st.notice) { toast(st.notice, { kind: 'warn' }); st.notice = null; }
   };
-  p.on(w => { if (w === 'state' || w === 'track' || w === 'queue') whereUpd(); });
+  p.on(w => { if (w === 'state' || w === 'track' || w === 'queue' || w === 'notice') whereUpd(); });
   onLinks(whereUpd);
   const right = h('div.bar-right',
     api.isAndroid ? devicesChip('.bar-link-pill') : null,
@@ -335,6 +341,7 @@ export function mountBar(el) {
     else if (w === 'state' || w === 'modes' || w === 'queue' || w === 'volume' || w === 'speed') state();
     else if (w === 'sleep') sleepUpd();
     else if (w === 'shuffled') ctl.riffle();
+    else if (w === 'wave') seek.loadWave();
   });
   ctx.state.on(k => { if (k === 'fav' || k === 'refresh' || k === 'load') favUpd(); });
   track(); state(); time();
@@ -513,7 +520,7 @@ function nowPlaying(root, full) {
       viz.active(p.playing);
     };
     parts.push(back, head, seek, ctl, extras, vbox);
-    offs.push(p.on(w => { if (w === 'time' || w === 'seek') seek.update(); if (w === 'track') seek.load(); if (w === 'state' || w === 'modes' || w === 'track' || w === 'queue') ctl.update(); if (w === 'state') vizUpd(); if (w === 'shuffled') ctl.riffle(); }));
+    offs.push(p.on(w => { if (w === 'time' || w === 'seek') seek.update(); if (w === 'track') seek.load(); if (w === 'wave') seek.loadWave(); if (w === 'state' || w === 'modes' || w === 'track' || w === 'queue') ctl.update(); if (w === 'state') vizUpd(); if (w === 'shuffled') ctl.riffle(); }));
     const onPerm = e => { if (e.detail === 'permissions' || e.detail === 'resume') vizUpd(); };
     window.addEventListener('muz-native', onPerm);
     offs.push(() => { window.removeEventListener('muz-native', onPerm); viz.active(false); });
@@ -738,6 +745,7 @@ export function openFullLyrics() {
   };
   const off = p.on(w => {
     if (w === 'track') track();
+    if (w === 'wave') seek.loadWave();
     if (w === 'time') { pane.time(); seek.update(); }
     if (w === 'state' || w === 'modes' || w === 'track') ctl.update();
   });

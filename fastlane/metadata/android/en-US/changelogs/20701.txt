@@ -1,0 +1,3 @@
+• Fixed a crash when another device started music on the phone while MuZiqMD wasn't on screen.
+• Playing on another device: whoever acted last is in charge. Pick your own music on the device that's playing and the other one pauses and keeps its place; its Play takes it back.
+• A phone playing for another device shows the song's waveform, and gets its own music back when that device goes away.

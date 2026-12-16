@@ -2,9 +2,11 @@
 true shuffle or a shuffle profile, repeat off/all/one (each "repeat all" lap is
 reshuffled), play next / add to queue, sleep timer, podcast speed and resume
 points, and play logging (a play counts after half the song or 4 minutes)."""
+import base64
 import itertools
 import os
 import threading
+import time
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
@@ -15,6 +17,9 @@ from ..core.store import read_json, write_json
 from ..core.util import fs_path, now_ms
 
 SPEEDS = [0.75, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5]
+# Playing for another device: if it hasn't checked on us for this long (it was closed, or left the
+# network) and nothing is playing any more, your own music comes back
+GUEST_QUIET = 30.0
 CHUNK = 300   # big libraries are shuffled with a style a few hundred songs at a time
 
 
@@ -57,6 +62,7 @@ class Player(QObject):
     message = Signal(str)
     output_changed = Signal()         # now playing on another device (or back here)
     guest_changed = Signal()          # another device started / stopped playing through this one
+    wave_in = Signal(str)             # the device we play for sent the waveform of its song (song key)
 
     def __init__(self, engine, library, state, settings, cfg):
         super().__init__()
@@ -81,9 +87,13 @@ class Player(QObject):
         self.output = None           # or another device (core.outputs.Output) the music plays on
         self.link = None             # core.link.Link (set by the app)
         self.art_for = None          # spec -> cover (bytes, mime) or address, for other devices
-        self.guest = None            # another device is playing through this one: {"from", "ended"}
+        self.guest = None            # another device is playing through this one: {"from", "ended", "seen"}
         self._saved = None           # this computer's own queue while it's a guest player
+        self.guest_peaks = {}        # song key -> waveform the other device sent for its song
         self._attach(engine)
+        self._guest_timer = QTimer(self)
+        self._guest_timer.setInterval(5000)
+        self._guest_timer.timeout.connect(self._guest_watch)
         self.sleep_timer = QTimer(self)
         self.sleep_timer.setSingleShot(True)
         self.sleep_timer.timeout.connect(self._sleep_fade_now)
@@ -135,8 +145,10 @@ class Player(QObject):
         else:
             from .remote import RemoteEngine
             self.output = out
-            self.e = RemoteEngine(out, self.link, self.art_for)
+            self.e = RemoteEngine(out, self.link, self.art_for, self._wave_for)
             self.e.lost.connect(self._on_lost)
+            self.e.away.connect(self._on_away)
+            self.e.notice.connect(self.message.emit)
         self._attach(self.e)
         self.cur_token = self.next_token = None
         if self.current is not None and (playing or out is None):
@@ -152,11 +164,30 @@ class Player(QObject):
         self.message.emit("Lost touch with %s, so the music came back here (%s)" % (name, msg))
         self.set_output(None)
 
-    def remote_skip(self, cmd, sender):
-        """The device we're playing on asked to skip (its own next / previous buttons)."""
+    def _on_away(self, why):
+        self.message.emit(why)
+        self.output_changed.emit()      # "… is playing its own music" where it said "Playing on …"
+
+    def _wave_for(self, spec):
+        """The waveform of a song we send to another device (worked out here, where the file is)."""
+        src = spec.get("src") or ""
+        if src.startswith(("http://", "https://")):
+            return None
+        from ..core import media
+        return media.waveform(src, self.cfg)
+
+    def remote_request(self, cmd, sender):
+        """The device we're playing on asked for something: skip (its own Next / Previous buttons), or
+        it's playing its own music now ("left")."""
         if self.output is None or self.output.id != "dev:" + (sender.get("id") or ""):
             return
-        self.next() if cmd == "next" else self.prev()
+        if cmd == "left":
+            if hasattr(self.e, "go_away"):
+                self.e.go_away("%s is playing its own music now. Press Play to take it back." % self.output.name)
+        elif cmd == "next":
+            self.next()
+        elif cmd == "prev":
+            self.prev()
 
     # ---------------- playing for another device (this one is the speaker) ----------------
     def guest_play(self, data, sender):
@@ -167,7 +198,9 @@ class Player(QObject):
                            "position": self.position if self.current is not None else 0.0}
             if self._playing:
                 self.pause()
-        self.guest = {"from": dict(sender), "ended": False}
+        self.guest = {"from": dict(sender), "ended": False, "seen": time.monotonic()}
+        self.guest_peaks = {}
+        self._guest_timer.start()
         s = guest_song(data["url"], data.get("meta") or {}, sender)
         self.list, self.order, self.pos = [s], [s], 0
         self.source_label = "From " + (sender.get("name") or "another device")
@@ -177,6 +210,20 @@ class Player(QObject):
 
     def guest_cmd(self, cmd, arg, sender):
         if not self.guest or (sender.get("id") or "") != self.guest["from"].get("id"):
+            return
+        self.guest["seen"] = time.monotonic()
+        if cmd == "wave":
+            s = self.current
+            arg = arg if isinstance(arg, dict) else {}
+            if s is not None and s.remote and s.url == arg.get("url"):
+                try:
+                    import numpy as np
+                    data = base64.b64decode(arg.get("peaks") or "")
+                    if data:
+                        self.guest_peaks = {s.key: np.frombuffer(data, dtype=np.uint8).astype(np.float32) / 255.0}
+                        self.wave_in.emit(s.key)
+                except (ValueError, TypeError):
+                    pass
             return
         if cmd == "play":
             self.play()
@@ -193,8 +240,12 @@ class Player(QObject):
         g = self.guest
         if not g or sender_id != g["from"].get("id"):
             return {"state": "stopped", "session": False}
+        g["seen"] = time.monotonic()
         st = self.e.state()
-        state = "playing" if self._playing else ("stopped" if self.cur_token is None else "paused")
+        # still opening the song (it comes over the network): "loading", so the other device's seek bar
+        # waits for the music instead of running ahead
+        opening = getattr(getattr(self.e, "worker", None), "cur_pending", None) is not None
+        state = ("loading" if opening else "playing") if self._playing else ("stopped" if self.cur_token is None else "paused")
         return {"state": state, "pos": st["pos"], "dur": st["dur"] or (self.current.dur if self.current else 0),
                 "ended": g["ended"], "session": True}
 
@@ -203,6 +254,8 @@ class Player(QObject):
         if self.guest is None:
             return
         self.guest = None
+        self.guest_peaks = {}
+        self._guest_timer.stop()
         saved, self._saved = self._saved, None
         self.e.stop()
         self._playing = False
@@ -222,6 +275,20 @@ class Player(QObject):
         peer = self.link.peer_by_id(g["from"].get("id"))
         if peer:
             threading.Thread(target=self.link.tell, args=(peer, cmd), daemon=True).start()
+
+    def _guest_watch(self):
+        """The device we play for went quiet (closed, asleep, off the network): once nothing is playing
+        any more, stop waiting for it and give you your own music back."""
+        g = self.guest
+        if not g:
+            self._guest_timer.stop()
+            return
+        quiet = time.monotonic() - g.get("seen", 0) > GUEST_QUIET
+        busy = self._playing and not g["ended"]
+        if quiet and not busy:
+            name = g["from"].get("name") or "the other device"
+            self.guest_end(restore=True)
+            self.message.emit("%s stopped answering, so your own music is back (paused)" % name)
 
     # ---------------- state ----------------
     @property
@@ -352,8 +419,12 @@ class Player(QObject):
         songs = [s for s in songs if s is not None]
         if not songs:
             return
-        if self.guest:              # you chose your own music: no longer the other device's speaker
-            self.guest, self._saved = None, None
+        if self.guest:
+            # you chose your own music: no longer the other device's speaker. It's told at once, so it
+            # stops there too (keeping its place) instead of waiting for us
+            self._tell_controller("left")
+            self.guest, self._saved, self.guest_peaks = None, None, {}
+            self._guest_timer.stop()
             self.guest_changed.emit()
         shuffle = self.shuffle if shuffle is None else shuffle
         self.list = list(songs)

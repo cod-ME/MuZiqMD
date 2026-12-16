@@ -119,7 +119,7 @@ function devicesMenu(anchor) {
 
 // "Playing on the TV" / "Playing for Laptop" under the song in the bar
 export function whereText(st) {
-  if (st && st.output) return 'Playing on ' + st.output.name;
+  if (st && st.output) return st.output.away ? st.output.name + ' is playing its own music' : 'Playing on ' + st.output.name;
   if (st && st.guest) return 'Playing for ' + (st.guest.name || 'another device');
   return '';
 }

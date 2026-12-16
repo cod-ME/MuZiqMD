@@ -46,7 +46,7 @@ final class Outputs {
     static final class Status {
         String state = STOPPED;
         double pos, dur;
-        boolean ended, gone;
+        boolean ended, gone, blocked;
     }
 
     abstract static class Output {
@@ -158,6 +158,17 @@ final class Outputs {
         }
         JSONObject cmd(String c) throws Exception { JSONObject o = new JSONObject(); o.put("cmd", c); return o; }
         @Override void play() throws Exception { post("/link/cmd", cmd("play"), 8000); }
+        /** Play, and say whether it's still playing for us (false: its own music, or it was restarted; an
+         *  older MuZiqMD doesn't say, and counts as yes). */
+        boolean playInSession() throws Exception { return post("/link/cmd", cmd("play"), 8000).optBoolean("session", true); }
+        /** The song's waveform (1000 bytes, base64), so the other device's seek bar shows it too. */
+        void sendWave(String url, String peaks) throws Exception {
+            JSONObject o = cmd("wave");
+            JSONObject a = new JSONObject();
+            a.put("url", url); a.put("peaks", peaks);
+            o.put("arg", a);
+            post("/link/cmd", o, 8000);
+        }
         @Override void pause() throws Exception { post("/link/cmd", cmd("pause"), 8000); }
         @Override void stop() { try { post("/link/cmd", cmd("stop"), 4000); } catch (Exception ignored) { } }
         @Override void seek(double t) throws Exception { JSONObject o = cmd("seek"); o.put("arg", t); post("/link/cmd", o, 8000); }
@@ -170,6 +181,7 @@ final class Outputs {
             s.dur = o.optDouble("dur", 0);
             s.ended = o.optBoolean("ended", false);
             s.gone = !o.optBoolean("session", true);
+            s.blocked = o.optBoolean("blocked", false);
             return s;
         }
     }

@@ -2,6 +2,10 @@
 see each other as connected, A plays its queue on B (B has no files of its own), B's Next button skips
 A's queue, A switches back. Also: the file is served with byte ranges.
 
+Who's in charge (whoever acted last): B choosing its own music stops A there (A is told at once) and
+keeps A's place; A's Play takes B back, and when A moves back to itself B gets its own music again.
+A that goes quiet: B ends the session and gets its own music back. B shows the waveform A sends.
+
     python3 tests/link_test.py WORKDIR MUSIC_DIR
 """
 import json
@@ -67,7 +71,7 @@ def device(name, port, roots):
         def state(self, sid):
             return P.guest_state(sid)
     core.link.guest = Guest()
-    core.link.remote_control = lambda cmd, sender: QTimerCall(lambda: P.remote_skip(cmd, sender))
+    core.link.remote_control = lambda cmd, sender: QTimerCall(lambda: P.remote_request(cmd, sender))
     core.start_sync_server()
     return core, P
 
@@ -154,6 +158,66 @@ ok = wait(lambda: PB.guest is None, 8)
 pump(0.5)
 print("7 back on A:", ok, "| A output:", PA.output, "| A playing:", PA.playing, "near", round(pos, 1), "->", round(PA.position, 1))
 print("  B stopped and has its own (empty) queue back:", not PB.playing, PB.current)
+
+# --- who's in charge ---
+messages = []
+PA.message.connect(messages.append)
+PB.message.connect(messages.append)
+waves = []
+PB.wave_in.connect(waves.append)
+PA.play_list(album, 0, shuffle=False)
+pump(0.5)
+PA.set_output(out)
+ok = wait(lambda: PB.guest is not None and PB.playing, 10)
+print("8 A plays on B again:", ok, "| B:", PB.current and PB.current.title)
+ok = wait(lambda: waves, 10)
+from muziqmd.core import media  # noqa: E402
+want = media.waveform(PA.current.p, A.cfg)
+got = PB.guest_peaks.get(PB.current.key) if PB.current else None
+print("  B got the song's waveform from A:", ok, "| same as A's:", got is not None and want is not None and len(got) == len(want)
+      and float(abs(got - want).max()) < 0.01)
+pump(1.0)
+a_pos = PA.position
+# B's user picks their own music: B tells A, A stops there and keeps its place
+own = [s for s in A.library.songs if s.album != "Glass Weather"][:2]
+PB.play_list(own, 0, shuffle=False)
+ok = wait(lambda: PA.e.is_away and not PA.playing, 6)
+print("9 B chose its own music -> A stopped and knows:", ok, "| A output still B:", PA.output is not None,
+      "| B plays its own:", PB.playing, PB.current and PB.current.title, "| B guest:", PB.guest)
+print("  A's message:", [m for m in messages if "own music" in m][-1:])
+print("  A kept its place:", round(a_pos, 1), "->", round(PA.position, 1))
+# A presses Play: B is taken back (its own music put aside), from A's place
+PA.play()
+ok = wait(lambda: PB.guest is not None and PB.playing and not PA.e.is_away, 10)
+pump(1.5)
+print("10 A's Play took B back:", ok, "| B:", PB.current and PB.current.title, "| A:", PA.current.title,
+      "| positions A", round(PA.position, 1), "B", round(PB.position, 1))
+# B ends the session without a word while A is paused (it thought A had gone quiet, say): A's Play still
+# takes it back
+PA.pause()
+ok = wait(lambda: not PB.playing, 6)
+PB.guest_end(restore=True)              # (nothing is told to A)
+PA.play()
+ok2 = wait(lambda: PB.guest is not None and PB.playing, 10)
+print("10b B forgot the session; A's Play took it back anyway:", ok and ok2, "| B:", PB.current and PB.current.title)
+# A moves back to itself: B gets its own music back (paused)
+PA.set_output(None)
+ok = wait(lambda: PB.guest is None, 8)
+pump(0.5)
+print("11 back on A, B has its own music back:", ok, "| B current:", PB.current and PB.current.title, "| B playing:", PB.playing)
+PA.pause()
+# A goes quiet while B plays for it: once nothing plays, B gives up waiting and gets its own music back
+import muziqmd.audio.player as player_mod  # noqa: E402
+player_mod.GUEST_QUIET = 3.0
+PA.set_output(out)
+PA.play()
+ok = wait(lambda: PB.guest is not None and PB.playing, 10)
+PA.e.shutdown(stop_there=False)          # A vanishes without a word (closed, or off the network)
+PA.output, PA.e = None, PA.local
+PB.pause()                               # nothing plays on B any more
+ok2 = wait(lambda: PB.guest is None, 15)
+print("12 A went quiet -> B ended it:", ok and ok2, "| B current:", PB.current and PB.current.title,
+      "| message:", [m for m in messages if "stopped answering" in m][-1:])
 A.close(); B.close()
 PA.e.shutdown(); PB.e.shutdown()
 print("done")

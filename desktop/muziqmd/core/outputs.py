@@ -122,7 +122,9 @@ class PeerOutput(Output):
         self._post("/link/play", {"url": url, "meta": meta, "start": start, "play": play}, timeout=12)
 
     def play(self):
-        self._post("/link/cmd", {"cmd": "play"})
+        """Play; False when it isn't playing for us any more (its own music, or it was restarted). An older
+        MuZiqMD doesn't say, and counts as yes."""
+        return bool(self._post("/link/cmd", {"cmd": "play"}).get("session", True))
 
     def pause(self):
         self._post("/link/cmd", {"cmd": "pause"})
@@ -139,10 +141,14 @@ class PeerOutput(Output):
     def set_volume(self, v):
         self._post("/link/cmd", {"cmd": "volume", "arg": float(v)})
 
+    def send_wave(self, url, peaks_b64):
+        """The song's waveform (1000 bytes, base64), so the other device's seek bar shows it too."""
+        self._post("/link/cmd", {"cmd": "wave", "arg": {"url": url, "peaks": peaks_b64}})
+
     def status(self):
         o = self._post("/link/state", {}, timeout=4)
         return {"state": o.get("state") or STOPPED, "pos": float(o.get("pos") or 0), "dur": float(o.get("dur") or 0),
-                "ended": bool(o.get("ended")), "gone": not o.get("session", True)}
+                "ended": bool(o.get("ended")), "gone": not o.get("session", True), "blocked": bool(o.get("blocked"))}
 
 
 # ---------------------------------------------------------------- DLNA / UPnP renderers

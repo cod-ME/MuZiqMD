@@ -372,8 +372,10 @@ class PlayerBar(QWidget):
         P.sleep_changed.connect(self.update_sleep)
         P.volume_changed.connect(self._vol_changed)
         P.output_changed.connect(self.update_where)
+        P.state_changed.connect(self.update_where)     # Play takes a device back that went its own way
         P.guest_changed.connect(self.update_where)
         P.guest_changed.connect(self.update_track)
+        P.wave_in.connect(lambda key: self._media_ready(key, "wave", P.guest_peaks.get(key)))
         ctx.bridge.links_changed.connect(self.update_links)
         ctx.media.ready.connect(self._media_ready)
         ctx.state.on(lambda kind: kind in ("fav", "load", "refresh") and ctx.in_gui(self.update_fav))
@@ -595,6 +597,8 @@ class PlayerBar(QWidget):
         self.set_chapters([])
         if s is not None:
             self.ctx.media.request(s)
+            if s.remote and s.key in self.ctx.player.guest_peaks:     # sent by the device we play for
+                self._media_ready(s.key, "wave", self.ctx.player.guest_peaks[s.key])
         if self.lyr is not None:
             self.lyr_loader.load(s)
         self.relayout(force=True)
@@ -812,7 +816,10 @@ class PlayerBar(QWidget):
     def update_where(self):
         P = self.ctx.player
         if P.output is not None:
-            self.where.setText("Playing on " + P.output.name)
+            if getattr(P.e, "is_away", False):
+                self.where.setText(P.output.name + " is playing its own music")
+            else:
+                self.where.setText("Playing on " + P.output.name)
             self.cast_btn.set_icon("cast", self.ctx.pal.accent_ink)
             self.cast_btn.setToolTip("Playing on %s — click to choose where it plays" % P.output.name)
         elif P.guest:

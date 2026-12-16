@@ -300,6 +300,6 @@ def _connect_link(ctx):
         def state(self, sender_id):
             return player.guest_state(sender_id)
     link.guest = Guest()
-    link.remote_control = lambda cmd, sender: ctx.in_gui(lambda: player.remote_skip(cmd, sender))
+    link.remote_control = lambda cmd, sender: ctx.in_gui(lambda: player.remote_request(cmd, sender))
     link.on_change = lambda: ctx.in_gui(lambda: ctx.bridge.links_changed.emit())
 

@@ -17,6 +17,8 @@ import android.graphics.drawable.Icon;
 import android.os.Build;
 import android.os.IBinder;
 
+import org.json.JSONObject;
+
 import java.io.File;
 
 /** Foreground service that keeps music playing with the screen off and shows the media notification. */
@@ -32,11 +34,36 @@ public class PlayerService extends Service {
     static Icon smallIcon;
     boolean foreground;
 
-    static void ensure(Context c) {
-        if (instance != null) { instance.update(); return; }
+    static boolean refused;     // the last try to go into the foreground was refused (logged once)
+
+    /** Start the service, or bring it up to date. False when Android won't let the app into the foreground
+     *  now: since Android 12 an app that isn't on screen can't start playing by itself (a command from
+     *  another device, say), only from a tap on its notification or widget. The caller stays paused then,
+     *  and the notification's play button is there to tap. */
+    static boolean ensure(Context c) {
+        PlayerService s = instance;
+        if (s != null) return s.update();
         Intent i = new Intent(c, PlayerService.class);
-        if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i);
-        else c.startService(i);
+        try {
+            if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i);
+            else c.startService(i);
+            return true;
+        } catch (RuntimeException e) {          // ForegroundServiceStartNotAllowedException (an IllegalStateException)
+            refusedOnce(e);
+            showIdle(c);
+            return false;
+        }
+    }
+
+    static void refusedOnce(RuntimeException e) {
+        if (refused) return;
+        refused = true;
+        Crash.log("Android didn't let playback start in the background: " + e);
+    }
+
+    /** The notification without the service (it couldn't start): what's there, with its play button. */
+    static void showIdle(Context c) {
+        try { c.getSystemService(NotificationManager.class).notify(NID, build(c)); } catch (RuntimeException ignored) { }
     }
 
     @Override
@@ -54,7 +81,11 @@ public class PlayerService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         // Must enter the foreground promptly when started with startForegroundService().
-        goForeground(build());
+        if (!goForeground(build(this))) {
+            // (can't happen for a start Android allowed: a tap on the notification or widget, the app on screen)
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         PlayerCore p = MuzApp.app.player;
         String a = intent == null ? null : intent.getAction();
         if (A_TOGGLE.equals(a)) { if (p.snapPlaying) p.pause(); else p.play(); }
@@ -77,7 +108,9 @@ public class PlayerService extends Service {
             }
         }
         else if (A_STOP.equals(a)) {
-            // Notification swiped away while paused: go away completely.
+            // Notification swiped away while paused: go away completely (and stop being another device's
+            // speaker: it's told, and your own music comes back)
+            if (p.guest != null) p.guestLeave(true);
             p.pause();
             stopForeground(Service.STOP_FOREGROUND_REMOVE);
             foreground = false;
@@ -91,67 +124,88 @@ public class PlayerService extends Service {
         return START_NOT_STICKY;
     }
 
-    void goForeground(Notification n) {
-        if (Build.VERSION.SDK_INT >= 29) {
-            int type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK;
-            PlayerCore p = MuzApp.app.player;
-            // listening for voices (Settings, Playback): Android lets the microphone be used with the app in
-            // the background only when its service says so
-            boolean mic = Build.VERSION.SDK_INT >= 30 && p != null && p.voiceOn && VoiceDuck.allowed();
-            if (mic) type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
-            try {
-                startForeground(NID, n, type);
-            } catch (RuntimeException e) {
-                // (Android refuses the microphone to a service started while the app was in the background:
-                // the music plays on, and voices are listened for again once the app has been opened)
-                startForeground(NID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
-            }
-        } else startForeground(NID, n);
-        foreground = true;
-    }
-
-    void update() {
-        PlayerCore p = MuzApp.app.player;
-        Notification n = build();
-        // Stay a foreground service while playback is meant to go on, including the moment between one
-        // episode ending and the next starting: leaving it then makes the app a background app, which
-        // Android may cut off from the network and (since Android 12) won't let back into the foreground.
-        if (p.snapPlaying || p.wantPlay) {
-            goForeground(n);
-        } else {
-            if (foreground) {
-                stopForeground(Service.STOP_FOREGROUND_DETACH);
-                foreground = false;
-            }
-            getSystemService(NotificationManager.class).notify(NID, n);
+    /** Into the foreground (or just a new notification, when it's there already). False when Android says
+     *  no: since Android 12, a service that has left the foreground can't go back while the app is in the
+     *  background, unless you tapped the notification or the widget. */
+    boolean goForeground(Notification n) {
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                int type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK;
+                PlayerCore p = MuzApp.app.player;
+                // listening for voices (Settings, Playback): Android lets the microphone be used with the app in
+                // the background only when its service says so
+                boolean mic = Build.VERSION.SDK_INT >= 30 && p != null && p.voiceOn && VoiceDuck.allowed();
+                if (mic) type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
+                try {
+                    startForeground(NID, n, type);
+                } catch (RuntimeException e) {
+                    if (!mic) throw e;
+                    // (Android refuses the microphone to a service started while the app was in the background:
+                    // the music plays on, and voices are listened for again once the app has been opened)
+                    startForeground(NID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+                }
+            } else startForeground(NID, n);
+        } catch (RuntimeException e) {          // ForegroundServiceStartNotAllowedException
+            refusedOnce(e);
+            return false;
         }
+        foreground = true;
+        refused = false;
+        return true;
     }
 
-    PendingIntent action(String a, int code) {
-        Intent i = new Intent(this, PlayerService.class).setAction(a);
+    /** Bring the notification up to date. False when the music should be in the foreground but Android
+     *  wouldn't let it (see goForeground). */
+    boolean update() {
+        PlayerCore p = MuzApp.app.player;
+        Notification n = build(this);
+        // Stay a foreground service while playback is meant to go on, including the moment between one
+        // episode ending and the next starting, and all the while this phone plays for another device
+        // (paused too: that device's Play must still work): leaving it then makes the app a background
+        // app, which Android may cut off from the network and (since Android 12) won't let back into the
+        // foreground.
+        if (p.keepForeground()) {
+            if (goForeground(n)) return true;
+            getSystemService(NotificationManager.class).notify(NID, n);
+            return false;
+        }
+        if (foreground) {
+            stopForeground(Service.STOP_FOREGROUND_DETACH);
+            foreground = false;
+        }
+        getSystemService(NotificationManager.class).notify(NID, n);
+        return true;
+    }
+
+    static PendingIntent action(Context c, String a, int code) {
+        Intent i = new Intent(c, PlayerService.class).setAction(a);
         int fl = PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT;
-        return Build.VERSION.SDK_INT >= 26 ? PendingIntent.getForegroundService(this, code, i, fl) : PendingIntent.getService(this, code, i, fl);
+        return Build.VERSION.SDK_INT >= 26 ? PendingIntent.getForegroundService(c, code, i, fl) : PendingIntent.getService(c, code, i, fl);
     }
 
-    Notification build() {
+    static Notification build(Context c) {
         PlayerCore p = MuzApp.app.player;
         PlayerCore.Item it = p.current();
-        Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
-        Intent open = new Intent(this, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, CHANNEL) : new Notification.Builder(c);
+        Intent open = new Intent(c, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        JSONObject g = p.guest;
+        String sub = it == null ? null : it.album;
+        if (p.playBlocked) sub = "Tap play to start";
+        else if (g != null) sub = "Playing for " + g.optString("name", "another device");
         b.setSmallIcon(smallIcon())
                 .setContentTitle(it == null ? "MuZiqMD" : it.title)
                 .setContentText(it == null ? "" : it.artist)
-                .setSubText(it == null ? null : it.album)
-                .setContentIntent(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
-                .setDeleteIntent(action(A_STOP, 4))
+                .setSubText(sub)
+                .setContentIntent(PendingIntent.getActivity(c, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
+                .setDeleteIntent(action(c, A_STOP, 4))
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setOngoing(p.snapPlaying)
                 .setShowWhen(false)
                 .setColor(MuzApp.app.accent())
-                .addAction(new Notification.Action.Builder(Icon.createWithResource(this, R.drawable.w_prev), "Previous", action(A_PREV, 1)).build())
-                .addAction(new Notification.Action.Builder(Icon.createWithResource(this, p.snapPlaying ? R.drawable.w_pause : R.drawable.w_play),
-                        p.snapPlaying ? "Pause" : "Play", action(A_TOGGLE, 2)).build())
-                .addAction(new Notification.Action.Builder(Icon.createWithResource(this, R.drawable.w_next), "Next", action(A_NEXT, 3)).build())
+                .addAction(new Notification.Action.Builder(Icon.createWithResource(c, R.drawable.w_prev), "Previous", action(c, A_PREV, 1)).build())
+                .addAction(new Notification.Action.Builder(Icon.createWithResource(c, p.snapPlaying ? R.drawable.w_pause : R.drawable.w_play),
+                        p.snapPlaying ? "Pause" : "Play", action(c, A_TOGGLE, 2)).build())
+                .addAction(new Notification.Action.Builder(Icon.createWithResource(c, R.drawable.w_next), "Next", action(c, A_NEXT, 3)).build())
                 .setStyle(new Notification.MediaStyle().setMediaSession(p.session.getSessionToken()).setShowActionsInCompactView(0, 1, 2));
         Bitmap art = it == null ? null : art(it);
         if (art != null) b.setLargeIcon(art);
