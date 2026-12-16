@@ -33,7 +33,7 @@ fi
 echo "• building MuZiqMD $ver for Android in Debian trixie ($run)"
 # shellcheck disable=SC2086
 $run run --rm -v "$root:/src" -v "$sdk:/sdk" -w /src $key \
-  -e ANDROID_HOME=/sdk -e MUZIQMD_KEY_PASS="${MUZIQMD_KEY_PASS:-muziqmd-android}" \
+  -e ANDROID_HOME=/sdk -e PYTHONUNBUFFERED=1 -e MUZIQMD_KEY_PASS="${MUZIQMD_KEY_PASS:-muziqmd-android}" \
   --user 0 docker.io/library/debian:trixie sh -euc '
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq

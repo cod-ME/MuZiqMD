@@ -29,7 +29,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
-from tools.apk import arsc, axml, apkzip  # noqa: E402
+from tools.apk import arsc, axml, apkzip, classfile  # noqa: E402
 
 CACHE = os.path.join(ROOT, "tools", ".cache")
 BUILD = os.path.join(HERE, "build")
@@ -171,6 +171,10 @@ def main():
     srcs = sorted(glob.glob(os.path.join(HERE, "java", "**", "*.java"), recursive=True))
     run(["javac", "-nowarn", "-Xlint:-options", "-encoding", "UTF-8", "-source", "8", "-target", "8",
          "-bootclasspath", android_jar, "-d", classes] + srcs)
+
+    # javac 21's MethodParameters attributes stop d8 34.0.0 (see tools/apk/classfile.py): left out here
+    for f in sorted(glob.glob(os.path.join(classes, "**", "*.class"), recursive=True)):
+        classfile.strip_file(f)
 
     print("• dexing")
     d8, is_d8, dexer = find_d8()
