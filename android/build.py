@@ -205,9 +205,15 @@ def main():
     entries += [(path, axml.encode(text, res.res_id), False) for path, text in xml_res]
     ui = os.path.join(ROOT, "ui")
     for dirpath, _, files in sorted(os.walk(ui)):
+        if dirpath == ui:
+            # the change log pop-up reads ui/CHANGELOG.md: always the top-level one, never a leftover copy
+            # in ui/ (it's gitignored, so a clean checkout such as F-Droid's has none)
+            files = set(files) | {"CHANGELOG.md"}
         for n in sorted(files):
             full = os.path.join(dirpath, n)
             rel = os.path.relpath(full, ui).replace(os.sep, "/")
+            if rel == "CHANGELOG.md":
+                full = os.path.join(ROOT, "CHANGELOG.md")
             entries.append(("assets/ui/" + rel, open(full, "rb").read(), n.endswith((".woff2", ".png"))))
 
     zipped = apkzip.build_zip(entries)

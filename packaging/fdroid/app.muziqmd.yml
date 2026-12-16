@@ -32,7 +32,9 @@ Builds:
       - update-java-alternatives -a
     output: dist/MuZiqMD-$$VERSION$$-unsigned.apk
     prebuild: sdkmanager 'platforms;android-34' 'build-tools;34.0.0'
-    build: python3 android/build.py --unsigned
+    build:
+      - cp CHANGELOG.md ui/CHANGELOG.md
+      - python3 android/build.py --unsigned
 
 AllowedAPKSigningKeys: b7e719ffee80bafba816ac0efb347007be2b8884faf5dab22fb4e4ba241f9382
 

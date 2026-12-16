@@ -41,12 +41,40 @@ jobs:
           echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
 
       - name: Build the unsigned APK, as F-Droid does
-        run: python3 android/build.py --unsigned
+        # the same commands as "build:" in packaging/fdroid/app.muziqmd.yml
+        run: |
+          cp CHANGELOG.md ui/CHANGELOG.md
+          python3 android/build.py --unsigned
 
       - name: Compare with the APK on the release
         run: |
           ver="$(cat VERSION)"
           curl -fsSL -o release.apk "https://github.com/${{ github.repository }}/releases/download/$TAG/MuZiqMD-$ver.apk"
           apksigner verify --print-certs release.apk | grep "SHA-256"
-          apksigcopier compare release.apk --unsigned "dist/MuZiqMD-$ver-unsigned.apk"
-          echo "Matches: F-Droid can publish your signed MuZiqMD-$ver.apk."
+          if apksigcopier compare release.apk --unsigned "dist/MuZiqMD-$ver-unsigned.apk"; then
+            echo "Matches: F-Droid can publish your signed MuZiqMD-$ver.apk."
+            exit 0
+          fi
+          echo "Doesn't match. What differs (release APK vs this build):"
+          python3 - release.apk "dist/MuZiqMD-$ver-unsigned.apk" <<'PY'
+          import hashlib, re, sys, zipfile
+          a, b = (zipfile.ZipFile(p) for p in sys.argv[1:3])
+          na = [n for n in a.namelist() if not n.startswith("META-INF/")]
+          nb = b.namelist()
+          for n in na:
+              if n not in nb:
+                  print("  only in the release APK:", n)
+          for n in nb:
+              if n not in na:
+                  print("  only in this build:", n)
+          if [n for n in na if n in nb] != [n for n in nb if n in na]:
+              print("  the files are in a different order")
+          for n in na:
+              if n in nb and a.read(n) != b.read(n):
+                  print("  different:", n, len(a.read(n)), "vs", len(b.read(n)), "bytes")
+                  if n == "classes.dex":
+                      for z, who in ((a, "release"), (b, "this build")):
+                          m = re.search(rb"~~D8\{[^}]*\}", z.read(n))
+                          print("    %s made by: %s" % (who, m.group().decode() if m else "not d8"))
+          PY
+          exit 1
