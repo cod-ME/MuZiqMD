@@ -40,7 +40,7 @@ $run run --rm -v "$root:/src" -v "$sdk:/sdk" -w /src $key \
     apt-get install -y -qq openjdk-21-jdk-headless python3 python3-cryptography sdkmanager apksigner apksigcopier >/dev/null
     if [ ! -f /sdk/build-tools/34.0.0/lib/d8.jar ] || [ ! -f /sdk/platforms/android-34/android.jar ]; then
       echo "  getting the Android SDK build-tools 34.0.0 and platform 34 (once)"
-      yes | sdkmanager --sdk_root=/sdk "build-tools;34.0.0" "platforms;android-34" >/dev/null
+      yes | sdkmanager "build-tools;34.0.0" "platforms;android-34" >/dev/null
     fi
     python3 android/build.py --unsigned
     python3 android/build.py
