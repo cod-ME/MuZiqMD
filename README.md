@@ -41,8 +41,9 @@ Get the newest version from the [Releases page](https://github.com/cod-ME/MuZiqM
 | **Arch Linux** | `MuZiqMD-<version>-linux.tar.gz` + `PKGBUILD` | Put both in one folder and run `makepkg -si`. |
 | **Android 7+** | `MuZiqMD-<version>.apk` | Open it on your phone and allow installing from this source. (On its way to F-Droid too: the APK there is this same file, signed by the same key, so you can switch between them.) |
 
-Already have it? **Settings → About → Check for updates** downloads the new version into your Downloads folder and
-installs it for you (Windows, per-user Linux installs and Android). Installed from F-Droid, F-Droid brings the updates.
+Already have it? MuZiqMD tells you when it starts if there's a new version (Settings → About turns that off), and
+**Settings → About → Check for updates** downloads the new version into your Downloads folder and installs it for you
+(Windows, per-user Linux installs and Android). Installed from F-Droid, F-Droid brings the updates.
 
 <details>
 <summary>Linux: what it needs</summary>

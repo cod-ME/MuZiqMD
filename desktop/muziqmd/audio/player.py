@@ -94,6 +94,10 @@ class Player(QObject):
         self._guest_timer = QTimer(self)
         self._guest_timer.setInterval(5000)
         self._guest_timer.timeout.connect(self._guest_watch)
+        # likes and ratings while playing for (or on) another device: they belong to the song where it is
+        if state is not None and hasattr(state, "on"):
+            state.guest_hook = self._guest_mark
+            state.on(self._on_marks_changed)
         self.sleep_timer = QTimer(self)
         self.sleep_timer.setSingleShot(True)
         self.sleep_timer.timeout.connect(self._sleep_fade_now)
@@ -145,7 +149,7 @@ class Player(QObject):
         else:
             from .remote import RemoteEngine
             self.output = out
-            self.e = RemoteEngine(out, self.link, self.art_for, self._wave_for)
+            self.e = RemoteEngine(out, self.link, self.art_for, self._wave_for, self._marks_for)
             self.e.lost.connect(self._on_lost)
             self.e.away.connect(self._on_away)
             self.e.notice.connect(self.message.emit)
@@ -176,10 +180,38 @@ class Player(QObject):
         from ..core import media
         return media.waveform(src, self.cfg)
 
-    def remote_request(self, cmd, sender):
-        """The device we're playing on asked for something: skip (its own Next / Previous buttons), or
-        it's playing its own music now ("left")."""
+    def _marks_for(self, spec):
+        """A song's key, like and rating, sent with it to the device we play on."""
+        s = spec.get("song")
+        if s is None or not s.key or s.key.startswith("guest|"):
+            return {}
+        st = self.state.song_stat(s.key)
+        return {"key": s.key, "fav": bool(st.get("fav")), "rating": st.get("rating") or 0}
+
+    def _on_marks_changed(self, kind):
+        """A like or rating changed here (or came in from a sync): the device we play on shows it too."""
+        if kind not in ("fav", "rate", "refresh", "load"):
+            return
+        s = self.current
+        if s is None or not hasattr(self.e, "push_marks"):
+            return
+        m = self._marks_for({"song": s})
+        if m:
+            self.e.push_marks(m)
+
+    def remote_request(self, cmd, sender, arg=None):
+        """The device we're playing on asked for something: skip (its own Next / Previous buttons), it's
+        playing its own music now ("left"), or a like or rating given there for the song ("mark")."""
         if self.output is None or self.output.id != "dev:" + (sender.get("id") or ""):
+            return
+        if cmd == "mark":
+            a = arg if isinstance(arg, dict) else {}
+            s = self.current
+            if s is not None and s.key and a.get("key") == s.key:
+                if a.get("kind") == "fav":
+                    self.state.set_fav(s.key, bool(a.get("v")))
+                elif a.get("kind") == "rate":
+                    self.state.set_rating(s.key, a.get("v") or 0)
             return
         if cmd == "left":
             if hasattr(self.e, "go_away"):
@@ -201,7 +233,10 @@ class Player(QObject):
         self.guest = {"from": dict(sender), "ended": False, "seen": time.monotonic()}
         self.guest_peaks = {}
         self._guest_timer.start()
-        s = guest_song(data["url"], data.get("meta") or {}, sender)
+        meta = data.get("meta") or {}
+        s = guest_song(data["url"], meta, sender)
+        self.guest["key"] = meta.get("key")          # the song's key over there: likes and ratings go to it
+        self.state.seed_marks(s.key, meta.get("fav"), meta.get("rating"))
         self.list, self.order, self.pos = [s], [s], 0
         self.source_label = "From " + (sender.get("name") or "another device")
         self._track_changed(bool(data.get("play", True)), float(data.get("start") or 0))
@@ -212,6 +247,12 @@ class Player(QObject):
         if not self.guest or (sender.get("id") or "") != self.guest["from"].get("id"):
             return
         self.guest["seen"] = time.monotonic()
+        if cmd == "marks":                      # the other device's like / rating for its song changed
+            s = self.current
+            a = arg if isinstance(arg, dict) else {}
+            if s is not None and s.remote and s.url == a.get("url"):
+                self.state.seed_marks(s.key, a.get("fav"), a.get("rating"))
+            return
         if cmd == "wave":
             s = self.current
             arg = arg if isinstance(arg, dict) else {}
@@ -268,13 +309,28 @@ class Player(QObject):
         self.guest_changed.emit()
         self.state_changed.emit()
 
-    def _tell_controller(self, cmd):
+    def _tell_controller(self, cmd, arg=None):
         g = self.guest
         if not g or not self.link:
             return
         peer = self.link.peer_by_id(g["from"].get("id"))
         if peer:
-            threading.Thread(target=self.link.tell, args=(peer, cmd), daemon=True).start()
+            threading.Thread(target=self.link.tell, args=(peer, cmd), kwargs={"arg": arg}, daemon=True).start()
+
+    def _guest_mark(self, kind, k, v):
+        """You liked or rated the song another device plays through this one: it's that device's song, so
+        the like or rating goes there (and shows here at once)."""
+        s = self.current
+        g = self.guest
+        st = self.state.song_stat(k)
+        if kind == "fav":
+            st["fav"] = bool(v)
+        else:
+            st["rating"] = v
+        self.state.emit(kind)
+        if g and s is not None and s.key == k and g.get("key"):
+            self._tell_controller("mark", {"key": g["key"], "kind": kind, "v": v})
+        return {"type": kind, "k": k, "v": v}
 
     def _guest_watch(self):
         """The device we play for went quiet (closed, asleep, off the network): once nothing is playing

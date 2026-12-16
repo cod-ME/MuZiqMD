@@ -126,10 +126,11 @@ public class PlayerWidgetSeek extends AppWidgetProvider {
         PlayerCore p = app.player;
         PlayerCore.Item it = p.current();
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget_seek);
-        String theme = app.theme();
-        boolean light = app.light();
+        // over the cover (when there is one), light text and buttons whatever the theme
+        boolean onArt = it != null && PlayerService.art(it) != null;
+        boolean light = app.light() && !onArt;
         int accent = app.accent();
-        int muted = light ? 0xFF6A6178 : 0xFFA89EBA;
+        int muted = light ? 0xFF6A6178 : onArt ? 0xFFD9D3E3 : 0xFFA89EBA;
 
         // the bar and the times (every update)
         float d = c.getResources().getDisplayMetrics().density;
@@ -151,8 +152,7 @@ public class PlayerWidgetSeek extends AppWidgetProvider {
         v.setContentDescription(R.id.w2_play, playing ? "Pause" : "Play");
         if (!full) return v;
 
-        v.setInt(R.id.w2_root, "setBackgroundResource",
-                "black".equals(theme) ? R.drawable.widget_bg_black : light ? R.drawable.widget_bg_light : R.drawable.widget_bg_dark);
+        PlayerWidget.background(c, v, R.id.w2_root, R.id.w2_bg, it, PlayerWidget.sizeDp(c, m, id, 250, 150));
         v.setTextColor(R.id.w2_title, light ? 0xFF1E1A26 : 0xFFF3F0F7);
         v.setTextColor(R.id.w2_artist, muted);
         v.setTextColor(R.id.w2_pos, muted);

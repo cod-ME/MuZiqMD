@@ -317,9 +317,13 @@ input[type=range]::-moz-range-progress { height: 4px; border-radius: 4px; backgr
 .np-art > .icon { width: 30%; height: 30%; }
 .panel .np-art { max-height: 260px; max-width: 260px; justify-self: center; width: 100%; }
 .np-meta { min-width: 0; display: flex; flex-direction: column; }
-.np-title { font: 700 22px/1.15 var(--display); margin: 4px 0 4px; overflow-wrap: anywhere; }
+/* the title takes two lines at most (smaller when it's long; the whole of it is in Details), the artist
+   and the album one line each: however long they are, the controls stay where they are */
+.np-title { font: 700 22px/1.15 var(--display); margin: 4px 0 4px; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .np-artist { font-weight: 600; color: var(--text); }
 .np-album { color: var(--muted); font-size: 14px; }
+.np-artist, .np-album { display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .np-acts { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .np-stars { display: inline-flex; background: none; border: 0; color: var(--accent-ink); padding: 2px; }
 .np-stars .icon { width: 15px; height: 15px; }
@@ -370,8 +374,11 @@ dl.keys dt { white-space: nowrap; }
 /* ---------- full-screen now playing (phone) ---------- */
 .nowview { padding: 12px 22px 20px; display: flex; flex-direction: column; }
 .nowview .np-close { align-self: flex-start; margin-left: -8px; }
-.nowview .np-art { max-width: min(78vw, 420px); width: 100%; justify-self: center; margin: 4px auto 8px; }
+/* the cover gives way (fitArt in nowplaying.js) so the seek bar and the controls fit on the screen */
+.nowview .np-art { max-width: min(78vw, 420px); width: var(--np-art, 100%); justify-self: center; margin: 4px auto 8px; }
 .nowview .np-title { font-size: 26px; }
+.nowview .np-title.long { font-size: 22px; }
+.nowview .np-title.longer { font-size: 19px; }
 .nowview .seekbar { margin-top: 14px; }
 .nowview .controls { gap: 18px; margin: 8px 0 4px; }
 .nowview .np-body { min-height: 60vh; }

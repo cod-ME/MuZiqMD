@@ -1,5 +1,12 @@
 # What's new in MuZiqMD
 
+## 2.8.0
+- Updates: when MuZiqMD starts and there's a newer version, it says so and offers to update (Update downloads and installs it; Not now asks again next time). Otherwise it says nothing. Turn it off in Settings → About. On Android it doesn't ask when F-Droid installed MuZiqMD: F-Droid brings the updates.
+- Android: the song's cover is now the background of both home-screen widgets, softened and darkened a little so the title and the buttons stay easy to read.
+- Playing on another device: likes and ratings stay with the song on the device it comes from. The device that's playing shows that device's like and rating, and liking or rating the song there saves it on the device the music comes from (before, it was lost). A change on the device the music comes from shows on the other at once.
+- Lowering the music when someone talks follows your microphone: plug in or unplug a headset, or pick another microphone in your system's sound settings, and MuZiqMD carries on with the new one by itself. Before, it kept listening to the old one until you turned the setting off and on. Desktop and Android.
+- Android: the controls on Now playing always stay on the screen. A long title takes two lines at most (in smaller letters; the whole title is in Details), the artist and the album one line each, and on smaller screens or with a bigger display size the cover makes room.
+
 ## 2.7.1
 - Android: fixed MuZiqMD crashing when another device started or resumed music on the phone while MuZiqMD wasn't on screen. Android (since version 12) doesn't let an app start playing by itself from the background. The phone now stays ready the whole time it plays for another device, paused included; if Android still says no, the music waits on the phone with "Tap play to start" in its notification, and the other device tells you to open MuZiqMD there. Music that pauses for a phone call is also kept ready to carry on afterwards.
 - Playing on another device: whoever acted last is in charge, so the two devices no longer lose track of each other. Pick your own music on the device that's playing, and the device the music came from stops too ("… is playing its own music") and keeps its place; press Play there to take the other device back, from where it was. Before, it couldn't until the app on the other device was closed and opened again.

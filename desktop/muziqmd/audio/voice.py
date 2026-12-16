@@ -125,7 +125,13 @@ def to_mono_float(data, fmt):
 
 class VoiceListener:
     """The default microphone through Qt Multimedia, in the window's thread (a few hundred
-    multiplications every 64 ms). own_db() says how loud MuZiqMD's own music is right now."""
+    multiplications every 64 ms). own_db() says how loud MuZiqMD's own music is right now.
+
+    It keeps to the system's default microphone: when that changes (a headset plugged in or out, another
+    one chosen in the system's sound settings) or the one in use stops sending sound (unplugged), it
+    starts again on the default there is then (check(), called a few times a second)."""
+
+    STALL = 2.5              # seconds without any sound data: the microphone has gone
 
     def __init__(self, own_db, threshold_db=DEFAULT_DB):
         self.own_db = own_db
@@ -135,7 +141,12 @@ class VoiceListener:
         self.buf = np.zeros(0, dtype=np.float32)
         self.error = ""
         self.device = ""
+        self.dev_id = b""
         self.heard = False       # any sound at all yet (a microphone that's off or blocked gives silence)
+        self.last_data = 0.0
+        self.next_check = 0.0
+        self.changed = False     # the list of microphones changed (Qt says so): look at once
+        self._devices = None     # QMediaDevices, for that signal
 
     @property
     def running(self):
@@ -165,8 +176,16 @@ class VoiceListener:
                 return False
             self.io.readyRead.connect(self._read)
             self.device = dev.description()
+            self.dev_id = bytes(dev.id().data())
             self.error = ""
             self.heard = False
+            self.last_data = time.monotonic()
+            if self._devices is None:
+                try:
+                    self._devices = QMediaDevices()
+                    self._devices.audioInputsChanged.connect(self._inputs_changed)
+                except Exception:  # noqa: BLE001 - then the check every second does it
+                    self._devices = None
             return True
         except Exception as e:  # noqa: BLE001
             self.src = self.io = None
@@ -183,6 +202,34 @@ class VoiceListener:
             src.deleteLater()
         self.buf = np.zeros(0, dtype=np.float32)
 
+    def _inputs_changed(self):
+        self.changed = True
+
+    def check(self):
+        """Still on the default microphone, and still hearing from it? If not, start again on the default
+        there is now. True when it moved to another microphone (to say so)."""
+        if self.src is None:
+            return False
+        now = time.monotonic()
+        if not self.changed and now < self.next_check:
+            return False
+        self.changed, self.next_check = False, now + 1.0
+        try:
+            from PySide6.QtMultimedia import QMediaDevices
+            dev = QMediaDevices.defaultAudioInput()
+        except Exception:  # noqa: BLE001
+            return False
+        moved = not dev.isNull() and bytes(dev.id().data()) != self.dev_id
+        stalled = now - self.last_data > self.STALL
+        if not (moved or stalled):
+            return False
+        was = self.device
+        self.stop()
+        if dev.isNull():
+            self.error = "No microphone found"
+            return False
+        return self.start() and self.device != was
+
     def _read(self):
         io = self.io
         if io is None:
@@ -190,6 +237,7 @@ class VoiceListener:
         data = bytes(io.readAll().data())
         if not data:
             return
+        self.last_data = time.monotonic()
         x = to_mono_float(data, self.fmt)
         if len(x) and not self.heard and float(np.abs(x).max()) > 1e-6:
             self.heard = True

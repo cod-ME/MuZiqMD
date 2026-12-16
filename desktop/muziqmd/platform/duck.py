@@ -505,6 +505,9 @@ class AutoDuck(QObject):
                 self.voice_idle_at = 0.0
                 if not self.voice.running and self.voice.start():
                     self.status.emit("Listening for voices through " + (self.voice.device or "the microphone"))
+                elif self.voice.running and self.voice.check():
+                    # the default microphone changed, or the one in use was unplugged
+                    self.status.emit("Listening for voices through " + (self.voice.device or "the microphone"))
             elif self.voice.running:
                 # paused: let go of the microphone after a few seconds (not at every pause)
                 if not self.voice_idle_at:

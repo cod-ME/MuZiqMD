@@ -71,7 +71,7 @@ def device(name, port, roots):
         def state(self, sid):
             return P.guest_state(sid)
     core.link.guest = Guest()
-    core.link.remote_control = lambda cmd, sender: QTimerCall(lambda: P.remote_request(cmd, sender))
+    core.link.remote_control = lambda cmd, sender, arg=None: QTimerCall(lambda: P.remote_request(cmd, sender, arg))
     core.start_sync_server()
     return core, P
 
@@ -176,6 +176,16 @@ want = media.waveform(PA.current.p, A.cfg)
 got = PB.guest_peaks.get(PB.current.key) if PB.current else None
 print("  B got the song's waveform from A:", ok, "| same as A's:", got is not None and want is not None and len(got) == len(want)
       and float(abs(got - want).max()) < 0.01)
+# likes and ratings belong to the song where it is (A): B shows A's, and B's go to A
+A.state.set_fav(PA.current.key, False); A.state.set_rating(PA.current.key, 3)
+gk = PB.current.key
+ok = wait(lambda: B.state.song_stat(gk)["rating"] == 3, 6)
+print("8b B shows A's rating for the song:", ok, B.state.song_stat(gk)["fav"], B.state.song_stat(gk)["rating"])
+B.state.set_fav(gk, True)                  # liked on B
+B.state.set_rating(gk, 5)                  # rated on B
+ok = wait(lambda: A.state.song_stat(PA.current.key)["fav"] and A.state.song_stat(PA.current.key)["rating"] == 5, 6)
+print("8c B's like and rating reached A's song:", ok, "| nothing logged on B under the stream's key:",
+      not any(str(e.get("k", "")).startswith("guest|") for e in B.state.store.all()) if hasattr(B.state.store, "all") else "n/a")
 pump(1.0)
 a_pos = PA.position
 # B's user picks their own music: B tells A, A stops there and keeps its place

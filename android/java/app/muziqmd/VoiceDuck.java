@@ -1,10 +1,15 @@
 package app.muziqmd;
 
 import android.content.pm.PackageManager;
+import android.media.AudioDeviceCallback;
+import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
+import android.media.AudioManager;
 import android.media.AudioRecord;
 import android.media.MediaRecorder;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 
 /** Lowering the music when someone talks to you: the microphone, measured, never recorded.
@@ -33,7 +38,9 @@ final class VoiceDuck {
     volatile boolean wanted;       // listening is wanted now (the setting is on and music plays, or Settings shows the level)
     volatile String status = "";
     volatile boolean silenced;     // Android isn't letting this app hear the microphone right now
+    volatile boolean restart;      // a microphone was plugged in or out: start again on the one Android uses now
     Thread thread;
+    AudioDeviceCallback devices;
     boolean lastTalking;
 
     VoiceDuck(Own own, Change change) { this.own = own; this.change = change; }
@@ -50,14 +57,67 @@ final class VoiceDuck {
             if (!allowed()) { status = "MuZiqMD may not use the microphone (Android settings, Apps, MuZiqMD, Permissions)"; return; }
             final Thread t = new Thread(new Runnable() { @Override public void run() { loop(Thread.currentThread()); } }, "muziqmd-voice");
             thread = t;
+            watchDevices(true);
             t.start();
         } else if (!on && thread != null) {
             thread.interrupt();
             thread = null;
+            watchDevices(false);
         }
     }
 
+    /** A headset (or another microphone) plugged in or out: the recording follows the microphone Android
+     *  picks then, without having to turn the setting off and on. */
+    void watchDevices(boolean on) {
+        if (Build.VERSION.SDK_INT < 23) return;
+        AudioManager am = MuzApp.app.getSystemService(AudioManager.class);
+        if (am == null) return;
+        try {
+            if (on && devices == null) {
+                // (it first reports the devices that are already there: not a change)
+                final long since = android.os.SystemClock.uptimeMillis() + 1500;
+                devices = new AudioDeviceCallback() {
+                    @Override public void onAudioDevicesAdded(AudioDeviceInfo[] added) {
+                        if (android.os.SystemClock.uptimeMillis() > since && anyInput(added)) restart = true;
+                    }
+                    @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] removed) { if (anyInput(removed)) restart = true; }
+                };
+                am.registerAudioDeviceCallback(devices, new Handler(Looper.getMainLooper()));
+            } else if (!on && devices != null) {
+                am.unregisterAudioDeviceCallback(devices);
+                devices = null;
+            }
+        } catch (RuntimeException e) {
+            Log.w(TAG, "can't follow microphones being plugged in", e);
+        }
+    }
+
+    static boolean anyInput(AudioDeviceInfo[] ds) {
+        if (ds == null) return false;
+        for (AudioDeviceInfo d : ds) if (d.isSource()) return true;
+        return false;
+    }
+
     void loop(Thread me) {
+        try {
+            // listen until a microphone is plugged in or out (or the one in use stops answering), then start
+            // again on the microphone Android uses now
+            boolean first = true;
+            while (thread == me && !me.isInterrupted()) {
+                if (!first) Thread.sleep(400);       // (let the new microphone settle)
+                first = false;
+                restart = false;
+                if (!listenOnce(me)) Thread.sleep(2000);   // couldn't open it: try again in a moment
+            }
+        } catch (InterruptedException ignored) {
+        } finally {
+            synchronized (this) { if (thread == me) thread = null; }
+            if (lastTalking) { lastTalking = false; change.talking(false); }
+        }
+    }
+
+    /** One stretch of listening. False when the microphone couldn't be opened. */
+    boolean listenOnce(Thread me) throws InterruptedException {
         AudioRecord rec = null;
         try {
             int min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
@@ -65,20 +125,26 @@ final class VoiceDuck {
             // levels mean the same thing from one moment to the next
             rec = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT, Math.max(min, N * 4));
-            if (rec.getState() != AudioRecord.STATE_INITIALIZED) { status = "The microphone couldn’t be opened"; return; }
+            if (rec.getState() != AudioRecord.STATE_INITIALIZED) { status = "The microphone couldn’t be opened"; return false; }
             rec.startRecording();
-            status = "Listening for voices";
+            status = "Listening for voices" + through(rec);
             short[] buf = new short[N];
             float[] x = new float[N];
-            int quiet = 0;
-            while (thread == me && !me.isInterrupted()) {
+            int quiet = 0, errors = 0;
+            while (thread == me && !me.isInterrupted() && !restart) {
                 int got = 0;
-                while (got < N && thread == me) {
+                while (got < N && thread == me && !restart) {
                     int r = rec.read(buf, got, N - got);
-                    if (r <= 0) { Thread.sleep(20); continue; }
+                    if (r <= 0) {
+                        // an error (the microphone went away): after a second of them, start again
+                        if (r < 0 && ++errors > 50) { restart = true; break; }
+                        Thread.sleep(20);
+                        continue;
+                    }
+                    errors = 0;
                     got += r;
                 }
-                if (thread != me) break;
+                if (thread != me || restart) break;
                 boolean any = false;
                 for (int i = 0; i < N; i++) { x[i] = buf[i] / 32768f; if (buf[i] != 0) any = true; }
                 // all zeros for a second: Android has silenced this app's microphone (it's in the background
@@ -92,15 +158,25 @@ final class VoiceDuck {
                 boolean talking = det.feed(bandDb(x, RATE), own.db(), System.currentTimeMillis());
                 if (talking != lastTalking) { lastTalking = talking; change.talking(talking); }
             }
-        } catch (InterruptedException ignored) {
+            return true;
+        } catch (InterruptedException e) {
+            throw e;
         } catch (Throwable t) {
             Log.w(TAG, "listening stopped", t);
             status = "The microphone stopped (" + t.getMessage() + ")";
+            return false;
         } finally {
             if (rec != null) { try { rec.stop(); } catch (Throwable ignored) { } rec.release(); }
-            synchronized (this) { if (thread == me) thread = null; }
-            if (lastTalking) { lastTalking = false; change.talking(false); }
         }
+    }
+
+    static String through(AudioRecord rec) {
+        if (Build.VERSION.SDK_INT < 24) return "";
+        try {
+            AudioDeviceInfo d = rec.getRoutedDevice();
+            CharSequence n = d == null ? null : d.getProductName();
+            return n == null || n.length() == 0 ? "" : " through " + n;
+        } catch (RuntimeException e) { return ""; }
     }
 
     // ---------------- the measurement ----------------

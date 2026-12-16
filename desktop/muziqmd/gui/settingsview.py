@@ -715,6 +715,9 @@ class SettingsPage(ScrollPage):
         info.addLayout(links)
         row.addLayout(info, 1)
         lay.addLayout(row)
+        lay.addWidget(switch("Check for updates when MuZiqMD starts (says something only when there’s a new version)",
+                             ctx.settings.get("updateCheck", True) is not False,
+                             lambda v: ctx.settings.save(updateCheck=bool(v))))
         lay.addWidget(label("A local music player: your files, your history, synced between your own devices.",
                             muted=True, wrap=True))
         grid = QGridLayout()

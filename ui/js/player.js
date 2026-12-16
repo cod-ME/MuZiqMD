@@ -339,8 +339,28 @@ class NativeEngine {
       if (name !== 'player') window.dispatchEvent(new CustomEvent('muz-native', { detail: name }));
     };
     document.addEventListener('visibilitychange', () => { if (!document.hidden) this.poll(true); this.schedule(); });
+    // Likes and ratings: the song another device plays through this phone is that device's, so they go
+    // there; and a change here shows on the device this phone plays on.
+    const st = this.p.state;
+    st.guestMark = (kind, k, v) => {
+      const s = st.songStat(k);
+      if (kind === 'fav') s.fav = v; else s.rating = v;
+      st.emit(kind);
+      this.cmd('mark', { kind, v });
+      return Promise.resolve({ type: kind, k, v });
+    };
+    const marks = k => { const s = st.songStat(k); this.cmd('marks', { k, fav: !!s.fav, rating: s.rating || 0 }); };
+    st.on((kind, e) => {
+      if ((kind === 'fav' || kind === 'rate') && e && e.k && !String(e.k).startsWith('guest|')) marks(e.k);
+      else if (kind === 'refresh' || kind === 'load') {
+        this.seedGuest();
+        const c = this.p.current;
+        if (c && c.key && !String(c.key).startsWith('guest|')) marks(c.key);
+      }
+    });
     this.poll(true);
   }
+  seedGuest() { for (const [k, m] of this.guestSeed || []) this.p.state.seedMarks(k, m); }
   get playing() { return this.st.playing; }
   get position() {
     const s = this.st;
@@ -379,6 +399,7 @@ class NativeEngine {
     return { p: s.remote ? s.url : s.p, k: s.key, title: s.title, artist: s.artist, album: s.album, dur: s.dur, pic: s.t && s.t.pic || null,
       cv: s.cv || null, art: s.artOverride || null, artCache: s.artCache || null, m: metaSnapshot(s), pod: !!(s.podcast || s.book), disc: s.disc || 0, track: s.track || 0, ak: s.albumKey,
       resume: (s.podcast || s.book) ? this.p.resumePoint(s) : 0,
+      fv: !!this.p.state.songStat(s.key).fav, rt: this.p.state.songStat(s.key).rating || 0,
       done: !!(s.podcast ? this.p.heardEpisode(s) : s.book && this.p.state.done.get(s.key) && this.p.state.done.get(s.key).v) };
   }
   sync(trackChanged, autoplay = true, startAt = 0) {
@@ -408,6 +429,10 @@ class NativeEngine {
     const songs = q.items.map((p, i) => this.p.lib.byPath.get(p) || (this.p.remoteByUrl && this.p.remoteByUrl.get(p))
       || (full[i] && full[i].k && this.p.lib.byKey.get(full[i].k)) || standIn(full[i] || { p }, this.p.remoteByUrl));
     this.p.order = songs;
+    // the song another device plays through this phone: show that device's like and rating for it
+    // (again after the saved state loads or refreshes, which would put this phone's own back)
+    this.guestSeed = full.map((f, i) => f && f.gm && songs[i] ? [songs[i].key, f.gm] : null).filter(Boolean);
+    this.seedGuest();
     this.sentSig = songs.length + ':' + songs.map(s => s.p).join('\n') + ':' + (q.repeat || this.p.repeat);
     if (!this.p.list.length) this.p.list = songs.slice();
     this.p.pos = Math.min(q.index, songs.length - 1);

@@ -627,6 +627,8 @@ async function start() {
   listenBackend();
   import('./devices.js').then(m => m.watchLinks()).catch(() => {});
   setTimeout(() => import('./changelog.js').then(m => m.whatsNew()).catch(() => {}), 3000);
+  // a newer MuZiqMD? (says nothing if not; Settings → About turns it off)
+  setTimeout(() => import('./updates.js').then(m => m.checkAtStart()).catch(() => {}), 5000);
   setTimeout(() => import('./crashes.js').then(m => m.checkNewCrashes()).catch(() => {}), 2200);
 
   const startFetch = () => setTimeout(() => runAutoFetch(t => setStatus(t || plural(ctx.lib.songs.length, 'song'), !!t)), 4000);

@@ -3,9 +3,27 @@
 // If you'd rather not, the APK stays in Downloads to install yourself. Installed from F-Droid (or a store
 // using its repositories), that store brings the updates instead, and this only says so.
 import * as api from './api.js';
+import { ctx } from './ctx.js';
 import { h, icon, dialog, closeDialog, toast } from './ui.js';
 
-export async function checkForUpdates() {
+// Each time the app starts (unless it's turned off in Settings → About): ask GitHub quietly, and only when
+// there's a newer MuZiqMD say so and offer to update. Nothing at all otherwise: up to date, offline, no
+// Android app in that release, or F-Droid (or a store using its repositories) brings the updates.
+export async function checkAtStart() {
+  if (!api.isAndroid || ctx.settings.updateCheck === false) return;
+  let info;
+  try { info = await api.get('/api/update/check'); } catch (e) { return; }
+  if (!info || info.managedBy || !info.newer || !info.asset) return;
+  // not over another window (what's new after an update, a crash notice): once that's closed
+  while (document.querySelector('.scrim')) await new Promise(r => setTimeout(r, 1500));
+  const later = h('button.btn.ghost', { type: 'button', onclick: closeDialog }, 'Not now');
+  const go = h('button.btn', { type: 'button', onclick: () => checkForUpdates({ info, start: true }) }, icon('download'), h('span', 'Update'));
+  dialog('Update available', h('div.upd', h('p.upd-head', `MuZiqMD ${info.latest} is available`),
+    h('p.small.muted', `You have ${info.current}. Update now? It downloads, then Android asks you to install it.`)), [later, go]);
+}
+
+// With `info` (from the check at start) it doesn't ask GitHub again, and `start` begins the download at once.
+export async function checkForUpdates({ info: known = null, start = false } = {}) {
   const head = h('p.upd-head', 'Checking GitHub for a newer MuZiqMD…');
   const msg = h('p.small.muted');
   const notes = h('div.upd-notes');
@@ -15,8 +33,10 @@ export async function checkForUpdates() {
   const go = h('button.btn', { type: 'button', hidden: true }, icon('download'), h('span', 'Download and install'));
   const page = h('a.btn.ghost', { href: 'https://github.com/cod-ME/MuZiqMD/releases', target: '_blank', rel: 'noopener' }, icon('github'), h('span', 'Releases page'));
   dialog('Updates', h('div.upd', head, msg, notes, bar), [page, h('button.btn.ghost', { type: 'button', onclick: closeDialog }, 'Close'), go]);
-  let info;
-  try { info = await api.get('/api/update/check'); } catch (e) { head.textContent = 'Couldn’t check for updates'; msg.textContent = e.message; return; }
+  let info = known;
+  if (!info) {
+    try { info = await api.get('/api/update/check'); } catch (e) { head.textContent = 'Couldn’t check for updates'; msg.textContent = e.message; return; }
+  }
   if (info.managedBy) {
     // installed from F-Droid (or an app using its repositories): that store brings the updates
     head.textContent = 'Updates come from ' + info.managedBy;
@@ -62,5 +82,6 @@ export async function checkForUpdates() {
       go.disabled = false;
     }
   };
-  toast('MuZiqMD ' + info.latest + ' is available', { ms: 2500 });
+  if (start) go.onclick();
+  else toast('MuZiqMD ' + info.latest + ' is available', { ms: 2500 });
 }

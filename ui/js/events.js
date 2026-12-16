@@ -128,8 +128,22 @@ export class EventState {
     return e;
   }
 
-  setFav(k, v) { return this.append({ type: 'fav', k, v: !!v }); }
-  setRating(k, v) { return this.append({ type: 'rate', k, v: ratingValue(v) }); }
+  // A song another device plays through this phone ("guest|…") isn't in this library: liking or rating it
+  // goes to that device (where the song is), through this hook (set by the native player).
+  setFav(k, v) {
+    if (this.guestMark && String(k).startsWith('guest|')) return this.guestMark('fav', k, !!v);
+    return this.append({ type: 'fav', k, v: !!v });
+  }
+  setRating(k, v) {
+    if (this.guestMark && String(k).startsWith('guest|')) return this.guestMark('rate', k, ratingValue(v));
+    return this.append({ type: 'rate', k, v: ratingValue(v) });
+  }
+  // Show the like and rating another device has for a song it plays through this one (not saved).
+  seedMarks(k, m) {
+    const st = this.songStat(k);
+    st.fav = !!(m && m.fav); st.rating = ratingValue((m && m.rating) || 0);
+    this.emit('fav'); this.emit('rate');
+  }
   // A playlist lists songs by key. With each one goes a hint (title, artist, album, file name, length)
   // so another device whose copy of the song got a slightly different key (other tags, another file
   // name) still finds it. Hints for songs this device doesn't have are kept from before.

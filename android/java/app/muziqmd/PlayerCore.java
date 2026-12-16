@@ -43,6 +43,8 @@ public final class PlayerCore implements AudioManager.OnAudioFocusChangeListener
         String path, key, title, artist, album, cv, art, artCache, picMime, albumKey;
         double dur, resume;
         boolean done;          // a podcast episode / book part you've already finished
+        boolean fav;           // your like and rating (sent with the song when it plays on another device)
+        double rating;
         long picOff;
         int picLen, disc, track;
         boolean pod;
@@ -74,6 +76,8 @@ public final class PlayerCore implements AudioManager.OnAudioFocusChangeListener
                 i.picMime = pic.optString(2, "image/jpeg");
             }
             i.meta = o.optJSONObject("m");
+            i.fav = o.optBoolean("fv", false);
+            i.rating = o.optDouble("rt", 0);
             return i;
         }
     }
@@ -187,6 +191,7 @@ public final class PlayerCore implements AudioManager.OnAudioFocusChangeListener
     volatile boolean polling;
     int misses;
     volatile boolean remoteAway;        // the device we play on went its own way: stopped here, place kept; Play takes it back
+    volatile String remoteUrl;          // the address it plays the song from
     volatile boolean remoteLoading;     // it's still getting the song: the position waits for it
     long remoteLoadedAt;                // when we last sent it a song (it may not have taken it in yet)
     boolean remoteToldBlocked;
@@ -199,6 +204,7 @@ public final class PlayerCore implements AudioManager.OnAudioFocusChangeListener
     int savedIndex = -1;
     double savedPos;
     volatile long guestSeen;            // when the device we play for last checked on us
+    volatile JSONObject guestMarks;     // {key, fav, rating}: its song's like and rating (likes and ratings given here go there)
     volatile String guestWave;          // the waveform it sent for its song (base64), and for which address
     volatile String guestWaveUrl;
     volatile int guestWaves;            // counts them, so the page knows to show a new one
@@ -329,6 +335,10 @@ public final class PlayerCore implements AudioManager.OnAudioFocusChangeListener
                     dropNext();
                     break;
                 case "audio": audio(new JSONObject(arg)); break;
+                // a like or rating changed (here, or in a sync): {k, fav, rating}
+                case "marks": marksChanged(new JSONObject(arg)); break;
+                // you liked or rated the song another device plays through this phone: {kind, v}
+                case "mark": guestMark(new JSONObject(arg)); break;
                 case "sleep":
                     if (arg == null || "null".equals(arg)) { sleepMode = null; sleepAt = 0; fade = 1f; gains(); }
                     else { o = new JSONObject(arg); sleepMode = o.optString("mode", null); sleepAt = o.optLong("at", 0); }
@@ -1218,6 +1228,8 @@ public final class PlayerCore implements AudioManager.OnAudioFocusChangeListener
         try {
             m.put("title", it.title); m.put("artist", it.artist); m.put("album", it.album); m.put("dur", it.dur);
             m.put("mime", Outputs.mimeFor(it.path));
+            // its key, like and rating: shown on the other device, and a like or rating given there comes back here
+            if (it.key != null && !it.key.isEmpty()) { m.put("key", it.key); m.put("fav", it.fav); m.put("rating", it.rating); }
         } catch (Exception ignored) { }
         return m;
     }
@@ -1268,6 +1280,7 @@ public final class PlayerCore implements AudioManager.OnAudioFocusChangeListener
                 JSONObject meta = metaFor(it);
                 if (u[1] != null) meta.put("art", u[1]);
                 o.load(u[0], meta, start, play);
+                remoteUrl = u[0];
                 nextPoll = System.currentTimeMillis() + 500;
                 if (o instanceof Outputs.Peer && !it.remote()) sendWave((Outputs.Peer) o, it, u[0]);
             } catch (final Exception e) {
@@ -1457,11 +1470,68 @@ public final class PlayerCore implements AudioManager.OnAudioFocusChangeListener
     volatile String lostMessage;
 
     /** The device we play on asked for something: skip (its own buttons), or it's playing its own music now ("left"). */
-    void remoteRequest(final String cmd, final String fromId) {
+    void remoteRequest(final String cmd, final String fromId) { remoteRequest(cmd, fromId, null); }
+
+    /** A like or rating given on the device we play on, for the song playing there: it's ours, so it's saved here. */
+    void remoteMark(JSONObject a) {
+        Item it = remoteItem;
+        if (a == null || it == null || it.key == null || !it.key.equals(a.optString("key"))) return;
+        try {
+            JSONObject e = new JSONObject();
+            boolean fav = "fav".equals(a.optString("kind"));
+            e.put("type", fav ? "fav" : "rate");
+            e.put("k", it.key);
+            if (fav) { e.put("v", a.optBoolean("v")); it.fav = a.optBoolean("v"); }
+            else { e.put("v", a.optDouble("v", 0)); it.rating = a.optDouble("v", 0); }
+            e.put("ts", System.currentTimeMillis());
+            MuzApp.app.events.append(e);       // (the page picks it up: "events" goes up)
+        } catch (Exception ex) {
+            Log.w(TAG, "couldn't save a like from the other device", ex);
+        }
+    }
+
+    /** A like or rating changed on this phone (or came in with a sync): keep the queue's copy right, and show
+     *  it on the device we play on if it's the song playing there. */
+    void marksChanged(JSONObject a) {
+        String k = a.optString("k");
+        if (k.isEmpty()) return;
+        boolean fav = a.optBoolean("fav", false);
+        double rating = a.optDouble("rating", 0);
+        for (Item it : queue) if (k.equals(it.key)) { it.fav = fav; it.rating = rating; }
+        final Outputs.Output o = out;
+        final Item it = remoteItem;
+        final String url = remoteUrl;
+        if (!(o instanceof Outputs.Peer) || it == null || url == null || !k.equals(it.key)) return;
+        final JSONObject m = new JSONObject();
+        try { m.put("url", url); m.put("key", k); m.put("fav", fav); m.put("rating", rating); } catch (Exception ignored) { }
+        outWorker.execute(new Runnable() { @Override public void run() {
+            try { ((Outputs.Peer) o).sendMarks(m); } catch (Exception ignored) { }
+        } });
+    }
+
+    /** You liked or rated the song another device plays through this phone: it's that device's song, so it goes there. */
+    void guestMark(JSONObject a) {
+        JSONObject g = guest, gm = guestMarks;
+        if (g == null || gm == null || gm.optString("key").isEmpty()) return;
+        try {
+            String kind = a.optString("kind");
+            if ("fav".equals(kind)) gm.put("fav", a.optBoolean("v"));
+            else gm.put("rating", a.optDouble("v", 0));
+            JSONObject arg = new JSONObject();
+            arg.put("key", gm.optString("key")); arg.put("kind", kind);
+            arg.put("v", "fav".equals(kind) ? a.optBoolean("v") : (Object) a.optDouble("v", 0));
+            Link.the.tell(g, "mark", arg);
+        } catch (Exception e) {
+            Log.w(TAG, "couldn't send a like to the other device", e);
+        }
+    }
+
+    void remoteRequest(final String cmd, final String fromId, final Object arg) {
         main.post(new Runnable() { @Override public void run() {
             Outputs.Output o = out;
             if (o == null || !o.id.equals("dev:" + fromId)) return;
             if ("left".equals(cmd)) remoteAway(o, o.name + " is playing its own music now. Press play to take it back.");
+            else if ("mark".equals(cmd)) remoteMark(arg instanceof JSONObject ? (JSONObject) arg : null);
             else if ("next".equals(cmd)) next();
             else if ("prev".equals(cmd)) prev();
             notifyPage();
@@ -1489,6 +1559,9 @@ public final class PlayerCore implements AudioManager.OnAudioFocusChangeListener
             }
             guestSeen = System.currentTimeMillis();
             guestWave = null; guestWaveUrl = null;
+            JSONObject gm = new JSONObject();
+            gm.put("key", meta.optString("key", "")); gm.put("fav", meta.optBoolean("fav", false)); gm.put("rating", meta.optDouble("rating", 0));
+            guestMarks = gm;
             main.removeCallbacks(guestWatch);
             main.postDelayed(guestWatch, 5000);
             JSONObject g = new JSONObject();
@@ -1560,6 +1633,17 @@ public final class PlayerCore implements AudioManager.OnAudioFocusChangeListener
             JSONObject g = guest;
             if (g == null || !g.optString("id").equals(fromId)) return;
             guestSeen = System.currentTimeMillis();
+            if ("marks".equals(cmd)) {               // its like / rating for the song changed there
+                JSONObject a = arg instanceof JSONObject ? (JSONObject) arg : null;
+                Item it = current();
+                JSONObject gm = guestMarks;
+                if (a != null && it != null && gm != null && it.path.equals(a.optString("url"))) {
+                    try { gm.put("fav", a.optBoolean("fav", false)); gm.put("rating", a.optDouble("rating", 0)); } catch (Exception ignored) { }
+                    version++;                        // the page takes the queue again, with them
+                    notifyPage();
+                }
+                return;
+            }
             if ("wave".equals(cmd)) {
                 JSONObject a = arg instanceof JSONObject ? (JSONObject) arg : null;
                 Item it = current();
@@ -1700,6 +1784,12 @@ public final class PlayerCore implements AudioManager.OnAudioFocusChangeListener
                 JSONObject f = new JSONObject();
                 f.put("p", it.path);
                 f.put("k", it.key);
+                JSONObject gm = guestMarks;
+                if (it.key == null && guest != null && it.remote() && gm != null) {
+                    // the song another device plays through this phone: likes and ratings on it go to that device
+                    f.put("k", "guest|" + it.path);
+                    f.put("gm", gm);
+                }
                 f.put("title", it.title);
                 f.put("artist", it.artist);
                 f.put("album", it.album);

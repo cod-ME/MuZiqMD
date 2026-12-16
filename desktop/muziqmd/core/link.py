@@ -155,9 +155,10 @@ class Link:
             return 200, {"ok": True}
         if path == "/link/cmd":
             cmd = data.get("cmd")
-            if cmd in ("next", "prev", "left"):     # from a device we play on: skip, or "it's playing its own music"
+            # from a device we play on: skip, "it's playing its own music", or a like / rating given there
+            if cmd in ("next", "prev", "left", "mark"):
                 if self.remote_control:
-                    self.remote_control(cmd, sender)
+                    self.remote_control(cmd, sender, data.get("arg"))
                 return 200, {"ok": True}
             # for us as its speaker; the answer says whether we still are (so its Play can take us back)
             st = self.guest.state(sid) if self.guest else None
@@ -274,13 +275,17 @@ class Link:
             pass
 
     # ---- asking the device we play on to do something ----
-    def tell(self, peer, cmd, timeout=4):
-        """A guest player telling the device that controls it to skip (next / prev), or that it "left"."""
+    def tell(self, peer, cmd, timeout=4, arg=None):
+        """A guest player telling the device that controls it to skip (next / prev), that it "left", or a
+        like or rating given here ("mark")."""
         import json
         url = "http://%s:%s/link/cmd" % (peer["host"], peer.get("port") or DEFAULT_PORT)
+        body = {"code": peer.get("code", ""), "from": self.me(), "cmd": cmd}
+        if arg is not None:
+            body["arg"] = arg
         try:
             request(url, method="POST", headers={"Content-Type": "application/json"},
-                    body=json.dumps({"code": peer.get("code", ""), "from": self.me(), "cmd": cmd}), timeout=timeout)
+                    body=json.dumps(body), timeout=timeout)
             return True
         except NetError:
             return False

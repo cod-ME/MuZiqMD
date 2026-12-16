@@ -203,6 +203,10 @@ def main(argv=None):
     if crashlog.last_report() or safe:
         from .dialogs import crash_notice
         QTimer.singleShot(1800, lambda: crash_notice(ctx, crashlog.last_report(), safe))
+    elif os.environ.get("MUZIQMD_NO_UPDATE_CHECK") != "1":
+        # a newer MuZiqMD? (says nothing if not; Settings → About turns it off)
+        from .dialogs import check_at_start
+        QTimer.singleShot(4000, lambda: check_at_start(ctx))
 
     def startup():
         if safe:
@@ -300,6 +304,6 @@ def _connect_link(ctx):
         def state(self, sender_id):
             return player.guest_state(sender_id)
     link.guest = Guest()
-    link.remote_control = lambda cmd, sender: ctx.in_gui(lambda: player.remote_request(cmd, sender))
+    link.remote_control = lambda cmd, sender, arg=None: ctx.in_gui(lambda: player.remote_request(cmd, sender, arg))
     link.on_change = lambda: ctx.in_gui(lambda: ctx.bridge.links_changed.emit())
 

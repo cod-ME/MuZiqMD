@@ -1,6 +1,10 @@
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/w2_root"
-    android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical"
-    android:gravity="center_vertical" android:background="@drawable/widget_bg_dark" android:paddingStart="14dp"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/w2_root"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_bg_dark">
+  <!-- the song's cover behind everything (drawn in PlayerWidget.artBackground: cropped, softened, darkened) -->
+  <ImageView android:id="@+id/w2_bg" android:layout_width="match_parent" android:layout_height="match_parent"
+      android:scaleType="fitXY" android:visibility="gone" android:contentDescription=""/>
+<LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical"
+    android:gravity="center_vertical" android:paddingStart="14dp"
     android:paddingEnd="14dp" android:paddingTop="12dp" android:paddingBottom="8dp">
   <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal"
       android:gravity="center_vertical">
@@ -81,3 +85,4 @@
         android:src="@drawable/w_next" android:background="@android:color/transparent" android:contentDescription="Next" android:scaleType="center"/>
   </LinearLayout>
 </LinearLayout>
+</FrameLayout>

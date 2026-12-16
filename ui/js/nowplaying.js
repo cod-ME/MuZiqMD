@@ -483,6 +483,7 @@ export function nowView() {
 
 function nowPlaying(root, full) {
   const p = P();
+  let fitLater = () => {};
   const art = h('div.np-art');
   const title = h('h2.np-title'), artist = h('a.np-artist.link'), album = h('a.np-album.link');
   const fav = h('button.ibtn.fav', { type: 'button', 'aria-label': 'Favourite' });
@@ -520,6 +521,19 @@ function nowPlaying(root, full) {
       viz.active(p.playing);
     };
     parts.push(back, head, seek, ctl, extras, vbox);
+    // The cover gives way (down to a small square) so the seek bar and the controls are on the screen
+    // without scrolling, on any phone, at any display size, with any title; the rest of the page scrolls.
+    const fitArt = () => {
+      if (!root.isConnected || !root.clientHeight) return;
+      root.style.removeProperty('--np-art');
+      const box = root.getBoundingClientRect();
+      const over = ctl.getBoundingClientRect().bottom - box.top + root.scrollTop + 10 - root.clientHeight;
+      if (over > 0) root.style.setProperty('--np-art', Math.max(96, Math.floor(art.getBoundingClientRect().width - over)) + 'px');
+    };
+    fitLater = () => requestAnimationFrame(fitArt);
+    window.addEventListener('resize', fitLater);
+    offs.push(() => window.removeEventListener('resize', fitLater));
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fitLater());
     offs.push(p.on(w => { if (w === 'time' || w === 'seek') seek.update(); if (w === 'track') seek.load(); if (w === 'wave') seek.loadWave(); if (w === 'state' || w === 'modes' || w === 'track' || w === 'queue') ctl.update(); if (w === 'state') vizUpd(); if (w === 'shuffled') ctl.riffle(); }));
     const onPerm = e => { if (e.detail === 'permissions' || e.detail === 'resume') vizUpd(); };
     window.addEventListener('muz-native', onPerm);
@@ -557,11 +571,16 @@ function nowPlaying(root, full) {
       } else art.append(icon('note'));
     } else art.append(icon('note'));
     title.textContent = s ? s.title : 'Nothing playing';
+    title.title = s ? s.title : '';
+    const n = s ? s.title.length : 0;
+    title.classList.toggle('long', n > 28 && n <= 56);
+    title.classList.toggle('longer', n > 56);
     artist.textContent = s ? s.artist : '';
     artist.href = s ? '#/g/artist/' + encodeURIComponent(s.artists[0] || s.artist) : '#/';
     album.textContent = s ? s.album + (s.year ? ' (' + s.year + ')' : '') : '';
     album.href = s ? '#/album/' + encodeURIComponent(s.albumKey) : '#/';
     meta();
+    fitLater();
   }
   function meta() {
     const s = p.current;

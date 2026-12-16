@@ -307,6 +307,7 @@ export function settingsView(anchor = '') {
             android ? h('button.btn.small.cl-btn', { type: 'button', onclick: () => import('./updates.js').then(m => m.checkForUpdates()) }, icon('update'), h('span', 'Check for updates')) : null,
             h('button.btn.ghost.small.cl-btn', { type: 'button', onclick: () => import('./changelog.js').then(m => m.showChangelog()) }, icon('info'), h('span', 'View change log')),
             h('button.btn.ghost.small.cl-btn', { type: 'button', onclick: () => import('./crashes.js').then(m => m.showCrashReports()) }, icon('warning'), h('span', 'Crash reports'))))),
+        android ? toggle('Check for updates when MuZiqMD starts', 'updateCheck', 'Says something only when there’s a new version (not when F-Droid brings the updates)', null, true) : null,
         h('dl.details',
           h('dt', 'Licence'), h('dd', 'Free software: GNU GPL, version 3 or later'),
           h('dt', 'Platform'), h('dd', { android: 'Android', linux: 'Linux', windows: 'Windows', browser: 'Browser' }[info.platform] || info.platform),

@@ -333,7 +333,9 @@ final class Link {
     }
 
     /** The phone as a speaker: tell the device that controls it to skip (next / prev), or that we "left". */
-    void tell(final JSONObject from, final String cmd) {
+    void tell(final JSONObject from, final String cmd) { tell(from, cmd, null); }
+
+    void tell(final JSONObject from, final String cmd, final JSONObject arg) {
         pool.execute(new Runnable() { @Override public void run() {
             try {
                 JSONObject peer = peerById(from.optString("id"));
@@ -342,6 +344,7 @@ final class Link {
                 body.put("code", peer.optString("code"));
                 body.put("from", me(true));
                 body.put("cmd", cmd);
+                if (arg != null) body.put("arg", arg);
                 Map<String, String> h = new HashMap<>();
                 h.put("Content-Type", "application/json");
                 Outputs.http("http://" + peer.optString("host") + ":" + peer.optInt("port", PORT) + "/link/cmd", "POST", body.toString(), h, 4000);
@@ -519,8 +522,8 @@ final class Link {
             case "/link/cmd": {
                 String cmd = data.optString("cmd");
                 // from a device we play on: skip, or it's playing its own music now ("left")
-                if ("next".equals(cmd) || "prev".equals(cmd) || "left".equals(cmd)) {
-                    MuzApp.app.player.remoteRequest(cmd, sid);
+                if ("next".equals(cmd) || "prev".equals(cmd) || "left".equals(cmd) || "mark".equals(cmd)) {
+                    MuzApp.app.player.remoteRequest(cmd, sid, data.opt("arg"));
                     return new Object[]{200, "{\"ok\":true}"};
                 }
                 // for us as its speaker; the answer says whether we still are (so its Play can take us back)

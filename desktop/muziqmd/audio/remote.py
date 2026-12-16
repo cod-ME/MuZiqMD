@@ -37,9 +37,9 @@ class RemoteEngine(QObject):
     away = Signal(str)                 # the other device went its own way (its own music): stopped, place kept
     notice = Signal(str)               # something to tell you about the other device
 
-    def __init__(self, output, link, art_for=None, wave_for=None):
+    def __init__(self, output, link, art_for=None, wave_for=None, marks_for=None):
         super().__init__()
-        self.out, self.link, self.art_for, self.wave_for = output, link, art_for, wave_for
+        self.out, self.link, self.art_for, self.wave_for, self.marks_for = output, link, art_for, wave_for, marks_for
         self.snap = {"playing": False, "pos": 0.0, "dur": 0.0, "id": None, "device": output.name, "rate": 0,
                      "loading": False}
         self.lock = threading.Lock()
@@ -53,6 +53,7 @@ class RemoteEngine(QObject):
         self.vol_pending = None
         self.closed = False
         self.parked = None         # the song we were playing there when it went its own way (Play sends it again)
+        self.cur_url = None        # the address the other device plays it from
         self.claimed_at = 0.0      # when we last sent it a song (it may not have taken it in yet)
         self.told_blocked = False
         self.thread = threading.Thread(target=self._run, daemon=True, name="muziqmd-remote")
@@ -135,7 +136,16 @@ class RemoteEngine(QObject):
     def _meta(self, spec):
         m = dict(spec.get("meta") or {})
         m.setdefault("dur", spec.get("dur") or 0)
+        if self.marks_for:
+            try:
+                m.update(self.marks_for(spec) or {})     # its key, like and rating, shown (and changed) there
+            except Exception:  # noqa: BLE001
+                pass
         return m
+
+    def push_marks(self, marks):
+        """The playing song's like or rating changed here: show it on the other device too."""
+        self.cmds.put(("marks", marks))
 
     def _url(self, spec):
         src = spec["src"]
@@ -180,6 +190,7 @@ class RemoteEngine(QObject):
         if art:
             meta["art"] = art
         self.claimed_at = time.monotonic()
+        self.cur_url = url
         self.out.load(url, meta, start, play)
         self.started.emit(spec["id"])
         self.state_changed.emit(bool(play))
@@ -326,6 +337,14 @@ class RemoteEngine(QObject):
                             self.out.set_volume(v)
                     elif c == "away":
                         self._go_away(cmd[1])
+                    elif c == "marks":
+                        song = (self.cur or {}).get("song")
+                        if song is not None and song.key == cmd[1].get("key") and hasattr(self.out, "send_marks"):
+                            try:
+                                self.out.send_marks(self.cur_url, cmd[1])
+                            except (OutputError, OSError):
+                                pass
+                        continue
                     elif c == "wave":
                         if self.cur is not None and self.cur["id"] == cmd[1]:
                             try:

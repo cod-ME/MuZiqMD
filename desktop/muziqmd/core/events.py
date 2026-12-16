@@ -194,12 +194,29 @@ class EventState:
         return e
 
     # ---- conveniences ----
+    # A song another device plays through this one ("guest|…") isn't in this library: liking or rating it
+    # goes to that device instead (where the song is), through this hook (set by the player).
+    guest_hook = None       # callable(kind, k, v) -> event-like dict, or None
+
     def set_fav(self, k, v):
+        if self.guest_hook and str(k).startswith("guest|"):
+            return self.guest_hook("fav", k, bool(v))
         return self.append({"type": "fav", "k": k, "v": bool(v)})
 
     def set_rating(self, k, v):
         v = rating_value(v)
-        return self.append({"type": "rate", "k": k, "v": int(v) if v == int(v) else v})
+        v = int(v) if v == int(v) else v
+        if self.guest_hook and str(k).startswith("guest|"):
+            return self.guest_hook("rate", k, v)
+        return self.append({"type": "rate", "k": k, "v": v})
+
+    def seed_marks(self, k, fav, rating):
+        """Show the like and rating another device has for a song it plays through this one (not saved)."""
+        with self.lock:
+            st = self.song_stat(k)
+            st["fav"], st["rating"] = bool(fav), rating_value(rating or 0)
+        self.emit("fav")
+        self.emit("rate")
 
     # A playlist lists songs by key. With each one goes a hint (title, artist, album, file name, length) so
     # another device whose copy of the song got a slightly different key (other tags, another file name)

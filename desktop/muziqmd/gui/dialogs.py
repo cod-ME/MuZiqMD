@@ -5,8 +5,8 @@ import os
 from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QGridLayout,
-                               QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QPlainTextEdit, QPushButton,
-                               QScrollArea, QSlider, QSpinBox, QVBoxLayout, QWidget)
+                               QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit,
+                               QPushButton, QScrollArea, QSlider, QSpinBox, QVBoxLayout, QWidget)
 
 from ..core.library import EDITABLE, FIELDS, NUMERIC_FIELDS, QUERY_HELP, filter_songs
 from ..core.online import NetError, all_moods, fetch_moods, request, search_art
@@ -858,9 +858,36 @@ def crash_reports_dialog(ctx, select=None):
 
 
 # ---------------- updates ----------------
-def update_dialog(ctx):
+def check_at_start(ctx):
+    """Each time MuZiqMD starts (unless it's turned off in Settings → About): ask GitHub quietly, and only
+    when there's a newer MuZiqMD say so and offer to update. Nothing at all otherwise: up to date, offline,
+    or no package of it for this computer yet."""
+    if ctx.settings.get("updateCheck", True) is False:
+        return
+    from .. import VERSION
+    from ..core import update as up
+
+    def checked(info):
+        if not info or not info.get("newer") or not info.get("asset") or not ctx.win.isVisible():
+            return
+        box = QMessageBox(ctx.win)
+        box.setWindowTitle("MuZiqMD")
+        box.setText("MuZiqMD %s is available" % info["latest"])
+        box.setInformativeText("You have %s. Update now?" % VERSION)
+        yes = box.addButton("Update", QMessageBox.ButtonRole.AcceptRole)
+        yes.setProperty("kind", "primary")
+        box.addButton("Not now", QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        if box.clickedButton() is yes:
+            update_dialog(ctx, info=info, start_now=True)
+
+    ctx.run_bg(up.check, done=checked, error=lambda e: None)
+
+
+def update_dialog(ctx, info=None, start_now=False):
     """Settings → About → Check for updates: GitHub's newest release; download it (into Downloads) and
-    install it where this copy of MuZiqMD can, or say where it is to install it yourself."""
+    install it where this copy of MuZiqMD can, or say where it is to install it yourself. With `info`
+    (from the check at start) it doesn't ask GitHub again, and `start_now` starts the download at once."""
     import threading
     from PySide6.QtCore import QUrl
     from PySide6.QtGui import QDesktopServices
@@ -985,6 +1012,11 @@ def update_dialog(ctx):
 
     go_btn.clicked.connect(start)
     d.finished.connect(lambda *_: state["cancel"].set())
-    ctx.run_bg(up.check, done=checked, error=failed)
+    if info is not None:
+        checked(info)
+        if start_now and info.get("asset"):
+            QTimer.singleShot(0, start)
+    else:
+        ctx.run_bg(up.check, done=checked, error=failed)
     d.resize(px(520), px(220))
     d.exec()

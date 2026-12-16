@@ -161,6 +161,12 @@ final class Outputs {
         /** Play, and say whether it's still playing for us (false: its own music, or it was restarted; an
          *  older MuZiqMD doesn't say, and counts as yes). */
         boolean playInSession() throws Exception { return post("/link/cmd", cmd("play"), 8000).optBoolean("session", true); }
+        /** The song's like and rating changed here ({url, key, fav, rating}): show it there too. */
+        void sendMarks(JSONObject m) throws Exception {
+            JSONObject o = cmd("marks");
+            o.put("arg", m);
+            post("/link/cmd", o, 8000);
+        }
         /** The song's waveform (1000 bytes, base64), so the other device's seek bar shows it too. */
         void sendWave(String url, String peaks) throws Exception {
             JSONObject o = cmd("wave");

@@ -5,6 +5,7 @@ import { DEFAULT_ORDER } from './lyrics.js';
 export const DEFAULT_SETTINGS = {
   roots: [],
   scanOnStart: true,
+  updateCheck: true,         // check GitHub for a newer version at start (Android; not when F-Droid brings updates)
   guessFromFolders: true,
   lyricsOrder: DEFAULT_ORDER,
   lyricsOff: [],

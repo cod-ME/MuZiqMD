@@ -141,6 +141,10 @@ class PeerOutput(Output):
     def set_volume(self, v):
         self._post("/link/cmd", {"cmd": "volume", "arg": float(v)})
 
+    def send_marks(self, url, marks):
+        """The song's like and rating changed here: show it there too."""
+        self._post("/link/cmd", {"cmd": "marks", "arg": dict(marks, url=url)})
+
     def send_wave(self, url, peaks_b64):
         """The song's waveform (1000 bytes, base64), so the other device's seek bar shows it too."""
         self._post("/link/cmd", {"cmd": "wave", "arg": {"url": url, "peaks": peaks_b64}})

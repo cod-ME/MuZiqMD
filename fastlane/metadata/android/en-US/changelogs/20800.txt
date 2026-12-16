@@ -1,0 +1,4 @@
+• The song's cover is the background of the home-screen widgets.
+• Playing on another device: likes and ratings go to the song on the device it comes from, and show on both.
+• Lowering the music when someone talks follows the microphone when you plug in or unplug a headset.
+• Now playing keeps its controls on screen with long titles and bigger display sizes.
