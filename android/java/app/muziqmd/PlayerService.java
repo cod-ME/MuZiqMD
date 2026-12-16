@@ -92,8 +92,21 @@ public class PlayerService extends Service {
     }
 
     void goForeground(Notification n) {
-        if (Build.VERSION.SDK_INT >= 29) startForeground(NID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
-        else startForeground(NID, n);
+        if (Build.VERSION.SDK_INT >= 29) {
+            int type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK;
+            PlayerCore p = MuzApp.app.player;
+            // listening for voices (Settings, Playback): Android lets the microphone be used with the app in
+            // the background only when its service says so
+            boolean mic = Build.VERSION.SDK_INT >= 30 && p != null && p.voiceOn && VoiceDuck.allowed();
+            if (mic) type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
+            try {
+                startForeground(NID, n, type);
+            } catch (RuntimeException e) {
+                // (Android refuses the microphone to a service started while the app was in the background:
+                // the music plays on, and voices are listened for again once the app has been opened)
+                startForeground(NID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            }
+        } else startForeground(NID, n);
         foreground = true;
     }
 

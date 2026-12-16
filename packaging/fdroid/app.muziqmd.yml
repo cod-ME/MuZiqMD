@@ -1,0 +1,43 @@
+AntiFeatures:
+  NonFreeNet:
+    en-US: Looks up missing album covers on Apple's iTunes catalogue and Deezer, lyrics
+      on AZLyrics (and Musixmatch with your own key), related artists on Deezer, and
+      podcasts in Apple's podcast directory. Each lookup has its own switch in Settings,
+      Online.
+Categories:
+  - Audiobook
+  - Local Media Player
+  - Lyrics
+  - Multimedia
+  - Podcast
+License: GPL-3.0-or-later
+AuthorName: CodME
+SourceCode: https://github.com/cod-ME/MuZiqMD
+IssueTracker: https://github.com/cod-ME/MuZiqMD/issues
+Changelog: https://github.com/cod-ME/MuZiqMD/blob/HEAD/CHANGELOG.md
+
+AutoName: MuZiqMD
+
+RepoType: git
+Repo: https://github.com/cod-ME/MuZiqMD.git
+Binaries: https://github.com/cod-ME/MuZiqMD/releases/download/v%v/MuZiqMD-%v.apk
+
+Builds:
+  - versionName: 2.7.0
+    versionCode: 20700
+    commit: v2.7.0
+    sudo:
+      - apt-get update
+      - apt-get install -y openjdk-21-jdk-headless python3
+      - update-java-alternatives -a
+    output: dist/MuZiqMD-$$VERSION$$-unsigned.apk
+    prebuild: sdkmanager 'platforms;android-34' 'build-tools;34.0.0'
+    build: python3 android/build.py --unsigned
+
+AllowedAPKSigningKeys: b7e719ffee80bafba816ac0efb347007be2b8884faf5dab22fb4e4ba241f9382
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags ^v[0-9]+\.[0-9]+\.[0-9]+$
+UpdateCheckData: android/AndroidManifest.xml|android:versionCode="(\d+)"|android/AndroidManifest.xml|android:versionName="([^"]+)"
+CurrentVersion: 2.7.0
+CurrentVersionCode: 20700

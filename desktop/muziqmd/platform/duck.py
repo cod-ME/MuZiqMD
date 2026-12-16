@@ -1,18 +1,21 @@
 """Auto-volume: when other apps make sound (a game, a video in the browser, a call or ringtone,
-a notification) or someone talks into the microphone, MuZiqMD turns itself down, then back up
-when they go quiet. Settings → Playback → "Lower the music when other apps make sound".
+a notification) or someone talks to you, MuZiqMD turns itself down, then back up when they go
+quiet. Settings → Playback → Automatic volume.
 
-Linux: PulseAudio or PipeWire (through its PulseAudio side) — the peak level of every other
-app's stream, and of the microphone while an app is recording.
-Windows: the peak meters of the other audio sessions (WASAPI) and of the default microphone."""
+Other apps (each its own switch and threshold):
+  Linux: PulseAudio or PipeWire (through its PulseAudio side) — the peak level of every other app's stream.
+  Windows: the peak meters of the other audio sessions (WASAPI).
+Someone talking: the microphone, measured while music plays and never recorded (audio/voice.py)."""
 import os
 import sys
 import threading
 import time
 
+import numpy as np
 from PySide6.QtCore import QObject, QTimer, Signal
 
-THRESHOLD = 0.03     # peak level (0..1) that counts as "making sound" (about −30 dB)
+THRESHOLD = 0.03     # peak level (0..1) that counts as "making sound" (about −30 dB): what the echo test uses
+OTHER_DB = -30.0     # the default for Settings' "other apps count when louder than"
 HOLD = 1.6           # seconds of quiet before the music comes back up
 SUSTAIN = 2          # readings in a row (a tenth of a second each) before it counts: a click or a pop doesn't
 
@@ -418,8 +421,13 @@ def make_meter():
     return _LinuxMeter()
 
 
+def db(v):
+    return 20.0 * __import__("math").log10(max(float(v), 1e-6))
+
+
 class AutoDuck(QObject):
-    """Watches other apps' sound in a background thread and eases the player's volume down/up."""
+    """Other apps' sound (watched in a background thread) and voices near you (the microphone, in the
+    window's thread): either eases the player's volume down, and back up when it's quiet again."""
     status = Signal(str)
 
     def __init__(self, ctx):
@@ -427,7 +435,8 @@ class AutoDuck(QObject):
         self.ctx = ctx
         self.thread = None
         self.stop_ev = threading.Event()
-        self.other = 0.0
+        self.other = 0.0          # loudest other app counted (peak, 0..1)
+        self.other_seen = 0.0     # loudest other app, counted or not (for the meter in Settings)
         self.mic = 0.0
         self.who = []
         self.error = ""
@@ -435,17 +444,41 @@ class AutoDuck(QObject):
         self.last_loud = 0.0
         self.factor = 1.0
         self.guard = EchoGuard()
-        self.ignored = []       # streams found to carry our own music (shown in Settings)
+        self.ignored = []         # streams found to carry our own music (shown in Settings)
+        self.voice = None         # audio.voice.VoiceListener while the voice switch is on
+        self.calibrating = 0.0    # Settings is showing the meters until then: listen even when paused
+        self.voice_idle_at = 0.0
         self.timer = QTimer(self)
         self.timer.setInterval(80)
         self.timer.timeout.connect(self._step)
 
+    def settings(self):
+        S = self.ctx.settings
+        return (S.get("autoDuck") is True, S.get("duckVoice") is True,
+                float(S.get("duckOtherDb") if S.get("duckOtherDb") is not None else OTHER_DB),
+                float(S.get("duckVoiceDb") if S.get("duckVoiceDb") is not None else -45.0))
+
     def apply_settings(self):
-        on = self.ctx.settings.get("autoDuck") is True
-        if on and self.thread is None:
+        others, voice, _, vdb = self.settings()
+        if others and self.thread is None:
             self.start()
-        elif not on and self.thread is not None:
+        elif not others and self.thread is not None:
             self.stop()
+        if voice and self.voice is None:
+            from ..audio.voice import VoiceListener
+            self.voice = VoiceListener(self._own_db, vdb)
+        elif not voice and self.voice is not None:
+            self.voice.stop()
+            self.voice = None
+        if self.voice is not None:
+            self.voice.det.threshold = vdb
+        self._hook()
+        self._sync()
+
+    def _hook(self):
+        if not getattr(self, "_hooked", False):
+            self.ctx.player.state_changed.connect(self._sync)
+            self._hooked = True
 
     def start(self):
         # a stop signal of its own for each listening thread: turning it off and on again quickly
@@ -454,24 +487,59 @@ class AutoDuck(QObject):
         self.error = ""
         self.thread = threading.Thread(target=self._run, args=(self.stop_ev,), name="muziqmd-autoduck", daemon=True)
         self.thread.start()
-        if not getattr(self, "_hooked", False):
-            self.ctx.player.state_changed.connect(self._sync)
-            self._hooked = True
+        self._hook()
+        self._sync()
+
+    def calibrate(self, seconds=2.0):
+        """Settings shows the meters: listen to the microphone now, even if nothing plays."""
+        self.calibrating = time.monotonic() + seconds
         self._sync()
 
     def _sync(self, *a):
-        """The volume only needs easing while MuZiqMD plays (or is still ducked)."""
-        if self.thread is not None and (self.ctx.player.playing or self.factor < 1.0):
-            self.timer.start()
-        else:
+        """The microphone is only listened to while music plays (or Settings shows its meter), and the
+        volume only needs easing while MuZiqMD plays (or is still ducked)."""
+        playing = self.ctx.player.playing
+        listening = self.voice is not None and (playing or time.monotonic() < self.calibrating)
+        if self.voice is not None:
+            if listening:
+                self.voice_idle_at = 0.0
+                if not self.voice.running and self.voice.start():
+                    self.status.emit("Listening for voices through " + (self.voice.device or "the microphone"))
+            elif self.voice.running:
+                # paused: let go of the microphone after a few seconds (not at every pause)
+                if not self.voice_idle_at:
+                    self.voice_idle_at = time.monotonic() + 4.0
+                elif time.monotonic() > self.voice_idle_at:
+                    self.voice.stop()
+                    self.voice_idle_at = 0.0
+        busy = (self.thread is not None or self.voice is not None) and (
+            playing or self.factor < 1.0 or listening or (self.voice is not None and self.voice.running))
+        if busy:
+            if not self.timer.isActive():      # (start() on a running timer starts its wait over)
+                self.timer.start()
+        elif self.timer.isActive():
             self.timer.stop()
 
     def stop(self):
         self.stop_ev.set()
         self.thread = None
-        self.timer.stop()
-        self.factor = 1.0
-        self.ctx.player.set_duck(1.0)
+        self.other = self.other_seen = 0.0
+        if self.voice is None:
+            self.timer.stop()
+            self.factor = 1.0
+            self.ctx.player.set_duck(1.0)
+
+    def shutdown(self):
+        self.stop_ev.set()
+        if self.voice is not None:
+            self.voice.stop()
+
+    def voice_level(self):
+        """(level dB, background dB, talking?) for the meter in Settings, or None."""
+        v = self.voice
+        if v is None or not v.running:
+            return None
+        return v.det.level, v.det.floor if v.det.floor is not None else -120.0, v.det.talking()
 
     def _run(self, stop_ev):
         try:
@@ -486,13 +554,14 @@ class AutoDuck(QObject):
         try:
             while not stop_ev.is_set():
                 try:
-                    streams = meter.levels(self.ctx.settings.get("duckMic") is True)
+                    streams = meter.levels(False)
                 except Exception as e:  # noqa: BLE001
                     self.error = str(e)
                     streams = []
                     stop_ev.wait(1.0)
                 own = self._own_level()
-                other = mic = 0.0
+                limit = 10 ** (self.settings()[2] / 20.0)
+                other = seen = 0.0
                 who = []
                 keys = []
                 for key, label, v, is_mic in streams:
@@ -501,53 +570,70 @@ class AutoDuck(QObject):
                         if label not in self.ignored:
                             self.ignored.append(label)
                         continue
+                    seen = max(seen, v)
                     # it has to keep making sound for a moment (a click or a pop doesn't count)
-                    loud = v > (THRESHOLD * 2 if is_mic else THRESHOLD)
+                    loud = v > limit
                     streak[key] = streak.get(key, 0) + 1 if loud else 0
                     if streak[key] < SUSTAIN:
                         continue
-                    if is_mic:
-                        mic = max(mic, v)
-                    else:
-                        other = max(other, v)
-                        who.append(label)
+                    other = max(other, v)
+                    who.append(label)
                 for k in list(streak):
                     if k not in keys:
                         del streak[k]
                 self.guard.forget(keys)
-                self.other, self.mic, self.who = other, mic, who
+                self.other, self.other_seen, self.who = other, seen, who
                 # ten looks a second is quick enough to duck; while MuZiqMD is paused there's nothing to duck
-                stop_ev.wait(0.1 if self.ctx.player.playing else 0.6)
+                stop_ev.wait(0.1 if self.ctx.player.playing or time.monotonic() < self.calibrating else 0.6)
         finally:
             meter.close()
+
+    def _tap(self, seconds):
+        e = self.ctx.player.e
+        if not e.snap.get("playing"):
+            return None, 0
+        R = e.tap.shape[0]
+        end = e.tap_audible
+        rate = e.snap.get("rate") or 48000
+        n = min(int(rate * seconds), R)
+        if end < n:
+            return None, rate
+        s0 = (end - n) % R
+        seg = e.tap[s0:s0 + n] if s0 + n <= R else e.tap[np.arange(end - n, end) % R]
+        return seg, rate
 
     def _own_level(self):
         """How loud MuZiqMD itself is right now (the peak of the last tenth of a second heard)."""
         try:
-            e = self.ctx.player.e
-            if not e.snap.get("playing"):
-                return 0.0
-            R = e.tap.shape[0]
-            end = e.tap_audible
-            n = min(int((e.snap.get("rate") or 48000) * 0.1), R)
-            if end < n:
-                return 0.0
-            s0 = (end - n) % R
-            seg = e.tap[s0:s0 + n] if s0 + n <= R else e.tap[(end - n) % R:]
-            return float(abs(seg).max()) if len(seg) else 0.0
+            seg, _ = self._tap(0.1)
+            return float(abs(seg).max()) if seg is not None and len(seg) else 0.0
         except Exception:  # noqa: BLE001
             return 0.0
 
+    def _own_db(self):
+        """MuZiqMD's own music, as loud as the microphone would measure it (the voice band, dB), or None."""
+        try:
+            from ..audio.voice import band_db
+            seg, rate = self._tap(0.064)
+            if seg is None or not len(seg):
+                return None
+            return band_db(seg.mean(axis=1) if seg.ndim > 1 else seg, rate)
+        except Exception:  # noqa: BLE001
+            return None
+
     def _step(self):
         now = time.monotonic()
-        if self.other > THRESHOLD or self.mic > THRESHOLD * 2:
+        self._sync()
+        talking = self.voice is not None and self.voice.running and self.voice.det.talking(now)
+        self.mic = 1.0 if talking else 0.0
+        if self.other > 0.0 or talking:
             self.last_loud = now
         want = float(self.ctx.settings.get("duckLevel") or 0.35) if now - self.last_loud < HOLD else 1.0
+        if not self.ctx.player.playing and self.factor >= 1.0:
+            return
         # quick to duck (~0.3 s), gentle to come back (~1.5 s)
         rate = 0.25 if want < self.factor else 0.045
         self.factor += (want - self.factor) * rate
         if abs(want - self.factor) < 0.005:
             self.factor = want
         self.ctx.player.set_duck(self.factor)
-        if not self.ctx.player.playing and self.factor >= 1.0:
-            self.timer.stop()

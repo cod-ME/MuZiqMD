@@ -9,7 +9,9 @@
 # What each part needs (Arch package names; it tells you if something's missing):
 #   linux     pyside6
 #   windows   zig python-pip python-pefile python-zstandard
-#   android   jdk-openjdk (17 or newer) python-cryptography git curl
+#   android   jdk21-openjdk python-cryptography, and the Android SDK's build-tools 34.0.0 and platform 34
+#             (see android/build.py); without them git and curl, to fetch stand-ins. For a release that
+#             F-Droid reproduces exactly: tools/android/release.sh (podman or docker)
 #   source    zip
 # With no arguments, a part whose tools are missing is skipped (and said so); named parts must build.
 set -e
@@ -28,7 +30,7 @@ needs() {
     android)
       command -v javac >/dev/null 2>&1 || miss="$miss jdk-openjdk"
       python3 -c "import cryptography" 2>/dev/null || miss="$miss python-cryptography"
-      if [ ! -f tools/.cache/android.jar ] || [ ! -f tools/.cache/dx.jar ]; then
+      if ! python3 android/build.py --have-tools; then
         command -v git >/dev/null 2>&1 || miss="$miss git"
         command -v curl >/dev/null 2>&1 || miss="$miss curl"
       fi ;;
@@ -77,7 +79,7 @@ case " $what " in *" windows "*) if start windows Windows; then
 fi ;; esac
 
 case " $what " in *" android "*) if start android Android; then
-  [ -f tools/.cache/android.jar ] && [ -f tools/.cache/dx.jar ] || sh tools/fetch_android_tools.sh
+  python3 android/build.py --have-tools || sh tools/fetch_android_tools.sh
   python3 android/build.py
 fi ;; esac
 

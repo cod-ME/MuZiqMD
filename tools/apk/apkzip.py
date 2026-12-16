@@ -4,18 +4,18 @@ import hashlib
 import struct
 import zlib
 
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import padding
-from cryptography.hazmat.primitives.serialization import pkcs12
-
 DOS_TIME, DOS_DATE = 0, (1 << 5) | 1  # 1980-01-01
 
 
-def build_zip(entries):
-    """entries: list of (name, bytes, store: bool). Returns zip bytes."""
+def build_zip(entries, compress=False):
+    """entries: list of (name, bytes, store: bool). Returns zip bytes.
+    Everything is stored uncompressed unless compress=True: deflate's output depends on which zlib
+    Python was built with (zlib and zlib-ng differ), and a release APK has to come out byte for byte the
+    same on F-Droid's build server as on yours. (MuZiqMD's APK is 1.2 MB stored, 0.6 MB deflated.)"""
     out = bytearray()
     central = bytearray()
     for name, data, store in entries:
+        store = store or not compress
         nb = name.encode()
         crc = zlib.crc32(data) & 0xFFFFFFFF
         if store:
@@ -52,6 +52,10 @@ def _chunk_digest(sections):
 
 
 def sign_v2(apk, p12_path, password):
+    # (only signing needs `cryptography`: an unsigned build for F-Droid doesn't)
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import padding
+    from cryptography.hazmat.primitives.serialization import pkcs12
     with open(p12_path, "rb") as f:
         key, cert, _ = pkcs12.load_key_and_certificates(f.read(), password.encode())
     cert_der = cert.public_bytes(serialization.Encoding.DER)

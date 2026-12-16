@@ -1,5 +1,14 @@
 # What's new in MuZiqMD
 
+## 2.7.0
+- Lower the music when someone talks to you: this never worked before, on any device (the microphone only counted while another app was recording). MuZiqMD now listens for voices while music plays, measures how loud they are, and turns the music down until they stop. Nothing is recorded. On Android it's new too: it explains what the microphone is for and that it uses more battery before it starts. Works best with headphones; with speakers, a voice has to be louder than the music.
+- A threshold slider for automatic volume: set how loud a voice (and on the desktop, another app) has to be before the music goes down. The slider shows the level live, so you can set it while someone talks.
+- Android: Next and Previous in the app work on every phone. They now go through the same path as the notification's and the widget's buttons, and on a phone playing for another device they skip on that device instead of pausing.
+- Android: a tap on the top edge of the player bar's buttons no longer moves through the song.
+- Windows: the download no longer looks like a virus to Windows Defender. MuZiqMD.exe is now one program (no launcher starting another program), and the zip no longer holds a compressed download cache that had got in by mistake, which also makes it about half the size.
+- Windows: updates no longer run a helper script: MuZiqMD puts the new version in place itself, then opens again.
+- Android: installed from F-Droid, MuZiqMD is updated by F-Droid (About says so).
+
 ## 2.6.1
 - Windows: fixed MuZiqMD closing by itself a minute or two after it starts when automatic volume is on. The crash reports showed the cause: the Windows sound objects that automatic volume uses to listen to other apps could be cleaned up by another part of the app (while it scanned your library or drew a waveform), which Windows doesn't allow. They're now always let go of by automatic volume itself.
 - Linux: finding your other devices works with a VPN on (Mullvad, WireGuard and others, when the VPN allows local network sharing). The search now goes out on your Wi-Fi or Ethernet network instead of into the VPN tunnel.

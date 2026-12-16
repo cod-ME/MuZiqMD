@@ -979,6 +979,8 @@ button.tab-btn { background: none; border: 0; font-family: inherit; cursor: poin
 .bar-where { margin-top: 1px; overflow: hidden; color: var(--accent); font-size: 11.5px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; }
 .bar-where[hidden] { display: none; }
 .bar.elsewhere .mini-cast, .bar.elsewhere .bar-cast, .np-cast.on { color: var(--accent); }
+/* the buttons sit above the seek line's bigger touch area, so a tap on them is never a seek */
+.mini-actions { position: relative; z-index: 4; }
 .mini-actions .mini-cast, .mini-actions .mini-prev { width: 36px !important; }
 .mini-actions .mini-cast .icon, .mini-actions .mini-prev .icon { width: 20px !important; height: 20px !important; }
 .np-extras .link-box { margin-right: 4px; }
@@ -992,3 +994,21 @@ button.tab-btn { background: none; border: 0; font-family: inherit; cursor: poin
 .upd-bar { height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
 .upd-bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
 .upd-bar[hidden] { display: none; }
+
+/* listening for voices: the line to cross, with the microphone's level live on the same track */
+.vth { margin: 4px 0 10px; }
+.vth-track { position: relative; height: 34px; margin: 2px 0 4px; }
+.vth-track::before { content: ''; position: absolute; left: 11px; right: 11px; top: 13px; height: 8px; border-radius: 4px; background: var(--surface-2); }
+.vth-fill { position: absolute; left: 11px; top: 13px; height: 8px; width: 0; max-width: calc(100% - 22px); border-radius: 4px; background: var(--muted); opacity: .55; transition: width .12s linear; }
+.vth-track.talking .vth-fill { background: var(--accent); opacity: 1; }
+.vth-peak { position: absolute; top: 11px; width: 2px; height: 12px; background: var(--text); transform: translateX(-1px); pointer-events: none; }
+.vth-peak[hidden] { display: none; }
+.vth input.vth-range { position: absolute; inset: 0; width: 100%; height: 34px; margin: 0; background: transparent; -webkit-appearance: none; appearance: none; }
+.vth input.vth-range::-webkit-slider-runnable-track { height: 34px; background: transparent; }
+.vth input.vth-range::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; margin-top: 6px; border-radius: 50%; background: var(--accent); border: 3px solid var(--bg); box-shadow: 0 1px 4px var(--shadow); opacity: 1; }
+.vth input.vth-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 35%, transparent); }
+.vth input.vth-range::-moz-range-track { height: 34px; background: transparent; }
+.vth input.vth-range::-moz-range-progress { background: transparent; }
+.vth input.vth-range::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: var(--accent); border: 3px solid var(--bg); }
+.vth-note { margin: 0; min-height: 2.6em; }
+.voice-ask p { margin: 0 0 10px; line-height: 1.45; }

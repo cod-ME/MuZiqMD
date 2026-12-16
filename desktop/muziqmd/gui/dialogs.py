@@ -955,14 +955,21 @@ def update_dialog(ctx):
             folder_btn.clicked.connect(lambda: up.reveal(path))
             if up.can_install():
                 head.setText("Installing MuZiqMD %s" % info["latest"])
-                msg.setText("Downloaded to %s. MuZiqMD closes now, updates, and opens again in a moment." % path)
-                try:
-                    up.install(path)
-                except up.UpdateError as e:
+                msg.setText("Downloaded to %s. Putting the new version in place…" % path)
+                bar.setRange(0, 0)
+
+                def installed(_):
+                    bar.setRange(0, 1000)
+                    bar.setValue(1000)
+                    msg.setText("MuZiqMD %s is in place. MuZiqMD closes now and opens again in a moment." % info["latest"])
+                    QTimer.singleShot(1200, lambda: (ctx.win.close(), QApplication.instance().quit()))
+
+                def not_installed(e):
+                    bar.setRange(0, 1000)
                     msg.setText("Downloaded to %s, but it couldn’t be installed from here (%s). Install it from "
                                 "that folder." % (path, e))
-                    return
-                QTimer.singleShot(1200, lambda: (ctx.win.close(), QApplication.instance().quit()))
+                # unpacking and swapping a few thousand files takes a few seconds: not on the window's time
+                ctx.run_bg(lambda: up.install(path), done=installed, error=not_installed)
             else:
                 go_btn.hide()
                 head.setText("MuZiqMD %s is in your Downloads folder" % info["latest"])

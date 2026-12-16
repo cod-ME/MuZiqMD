@@ -192,8 +192,10 @@ export function settingsView(anchor = '') {
         h('div.inline.gap', h('button.btn.ghost', { type: 'button', onclick: eqDialog }, icon('eq'), h('span', 'Equaliser' + (S.eq && S.eq.on ? ' (on: ' + (S.eq.preset || 'Custom') + ')' : '')))),
         h('h3.sub-title', 'Automatic volume'),
         toggle('Lower the music while other apps make sound', 'autoDuck', android ? 'Games, videos, navigation, calls and ringtones. (Android always lowers or pauses for calls and alarms.)' : 'Games, videos in the browser, calls and notifications.',
-          () => api.post('/api/duck', { on: !!S.autoDuck, level: S.duckLevel || 0.35, mic: S.duckMic !== false }).catch(() => {})),
-        toggle('…and while an app is using the microphone', 'duckMic', null, () => api.post('/api/duck', { on: !!S.autoDuck, level: S.duckLevel || 0.35, mic: S.duckMic !== false }).catch(() => {}), true),
+          () => sendDuck()),
+        toggle('…and while another app records (a call, a voice message)', 'duckMic', null, () => sendDuck(), true),
+        android ? voiceToggle(() => draw()) : null,
+        android && S.duckVoice ? voiceThreshold() : null,
         duckSlider(),
         h('h3.sub-title', 'Podcasts and audiobooks'),
         toggle('Podcasts: resume where you left off', 'resumePodcasts', null, null, true),
@@ -411,9 +413,87 @@ function duckSlider() {
   inp.addEventListener('input', () => { out.textContent = 'down to ' + inp.value + '%'; });
   inp.addEventListener('change', async () => {
     await ctx.saveSettings({ duckLevel: +inp.value / 100 });
-    api.post('/api/duck', { on: !!S.autoDuck, level: S.duckLevel, mic: S.duckMic !== false }).catch(() => {});
+    sendDuck();
   });
   return h('label.lbl.inline-lbl.cf', h('span', 'Music goes'), inp, out);
+}
+
+// Everything the native player needs for automatic volume (also sent when the app starts: app.js).
+export function sendDuck() {
+  const S = ctx.settings;
+  return api.post('/api/duck', { on: !!S.autoDuck, level: S.duckLevel || 0.35, mic: S.duckMic !== false,
+    voice: !!S.duckVoice, voiceDb: S.duckVoiceDb ?? -45 }).catch(() => {});
+}
+
+// Android: lower the music when someone talks to you. Turning it on explains what the microphone is
+// for (and asks Android for it) first.
+function voiceToggle(redraw) {
+  const S = ctx.settings;
+  const box = h('input.switch', { type: 'checkbox', checked: !!S.duckVoice });
+  box.addEventListener('change', async () => {
+    if (!box.checked) { await ctx.saveSettings({ duckVoice: false }); sendDuck(); redraw(); return; }
+    box.checked = false;
+    const yes = await new Promise(resolve => {
+      dialog('Listen for voices?', h('div.voice-ask',
+        h('p', 'When someone talks to you, MuZiqMD turns the music down so you can hear them, and back up when they stop.'),
+        h('p', h('b', 'To do that it uses your microphone. '), 'While music plays (and while this page shows the level), it measures how loud voices are around you. Nothing is recorded, saved or sent anywhere: each moment of sound is measured and thrown away.'),
+        h('p', 'Android shows the microphone dot at the top of the screen while it listens.'),
+        h('p', h('b', 'Battery: '), 'listening the whole time music plays keeps the microphone on, so the battery runs down faster than with music alone.'),
+        h('p.small.muted', 'It works best with headphones. With the phone’s speaker, a voice has to be louder than the music the microphone hears.')), [
+        h('button.btn.ghost', { onclick: () => { closeDialog(); resolve(false); } }, 'Not now'),
+        h('button.btn', { onclick: () => { closeDialog(); resolve(true); } }, 'Use the microphone'),
+      ]);
+    });
+    if (!yes) return;
+    await ctx.saveSettings({ duckVoice: true, duckVoiceAsked: true });
+    await api.post('/api/micperm', {}).catch(() => {});
+    sendDuck();
+    redraw();
+  });
+  return h('label.switch-row',
+    h('span', h('span', 'Lower the music when someone talks to you'),
+      h('span.small.muted.block', 'Listens to the microphone while music plays. Nothing is recorded. Uses more battery.')),
+    box);
+}
+
+// The line a voice has to cross, with the microphone's level live on the same track: talk the way
+// people talk to you and set the line just under where the bar gets to.
+function voiceThreshold() {
+  const S = ctx.settings;
+  const LO = -70, HI = -15;
+  const pct = db => Math.max(0, Math.min(100, (db - LO) / (HI - LO) * 100));
+  const v0 = Math.round(S.duckVoiceDb ?? -45);
+  const val = h('span.small.muted', v0 + ' dB');
+  const inp = h('input.vth-range', { type: 'range', min: LO, max: HI, step: 1, value: v0, 'aria-label': 'Voices count when louder than' });
+  const fill = h('i.vth-fill'), peak = h('b.vth-peak');
+  const track = h('div.vth-track', fill, peak, inp);
+  const note = h('p.small.muted.vth-note', '');
+  inp.addEventListener('input', () => { val.textContent = inp.value + ' dB'; });
+  inp.addEventListener('change', async () => { await ctx.saveSettings({ duckVoiceDb: +inp.value }); sendDuck(); });
+  let pk = -120, timer = 0, shown = false;
+  const tick = async () => {
+    if (!track.isConnected) { if (shown) clearInterval(timer); return; }    // (not on the page yet, or gone)
+    shown = true;
+    if (document.hidden) return;
+    let st;
+    try { st = await api.post('/api/duck/level', { calibrate: true }); } catch (e) { return; }
+    if (!st || !st.allowed) {
+      note.textContent = 'MuZiqMD may not use the microphone yet: allow it when Android asks, or in Android’s settings (Apps, MuZiqMD, Permissions).';
+      fill.style.width = '0'; return;
+    }
+    const lv = st.running ? st.level : -120;
+    pk = lv > pk ? lv : pk - 0.6;
+    // (the thumb's centre runs from 11 px in to 11 px from the end: the bar and the mark use the same span)
+    fill.style.width = 'calc((100% - 22px) * ' + pct(lv) / 100 + ')';
+    peak.style.left = 'calc(11px + (100% - 22px) * ' + pct(pk) / 100 + ')';
+    peak.hidden = pk < LO;
+    track.classList.toggle('talking', !!st.talking);
+    note.textContent = st.silenced ? st.status
+      : st.talking ? 'Voice heard: the music goes down.'
+      : 'Talk the way people talk to you, and set the line just under where the bar gets to. The small mark is the loudest moment.';
+  };
+  timer = setInterval(tick, 160);
+  return h('div.vth', h('div.lbl.inline-lbl.cf', h('span', 'Voices louder than'), val), track, note);
 }
 
 // Where downloaded podcast episodes go (this phone only; not synced).

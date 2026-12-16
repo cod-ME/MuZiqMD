@@ -1,0 +1,5 @@
+• When someone talks to you, the music goes down until they stop (it listens to the microphone while music plays; nothing is recorded; uses more battery). Off until you turn it on.
+• A slider sets how loud a voice has to be, with the level shown live.
+• Next and Previous in the app work on every phone.
+• A tap on the top edge of the player bar's buttons no longer moves through the song.
+• Installed from F-Droid, MuZiqMD is updated by F-Droid.

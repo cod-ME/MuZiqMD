@@ -1,6 +1,7 @@
 // Settings → About → Check for updates (the phone app): the newest release on GitHub, its APK
 // downloaded into Downloads, then Android's installer (which first asks to let MuZiqMD install apps).
-// If you'd rather not, the APK stays in Downloads to install yourself.
+// If you'd rather not, the APK stays in Downloads to install yourself. Installed from F-Droid (or a store
+// using its repositories), that store brings the updates instead, and this only says so.
 import * as api from './api.js';
 import { h, icon, dialog, closeDialog, toast } from './ui.js';
 
@@ -16,6 +17,12 @@ export async function checkForUpdates() {
   dialog('Updates', h('div.upd', head, msg, notes, bar), [page, h('button.btn.ghost', { type: 'button', onclick: closeDialog }, 'Close'), go]);
   let info;
   try { info = await api.get('/api/update/check'); } catch (e) { head.textContent = 'Couldn’t check for updates'; msg.textContent = e.message; return; }
+  if (info.managedBy) {
+    // installed from F-Droid (or an app using its repositories): that store brings the updates
+    head.textContent = 'Updates come from ' + info.managedBy;
+    msg.textContent = `You have ${info.current}. ${info.managedBy} installed MuZiqMD and keeps it up to date: new versions show up there, usually a few days after they’re released on GitHub.`;
+    return;
+  }
   if (!info.newer) { head.textContent = 'You have the newest MuZiqMD'; msg.textContent = `Version ${info.current} is the latest release on GitHub.`; return; }
   head.textContent = `MuZiqMD ${info.latest} is available`;
   if (info.notes) { notes.textContent = info.notes; notes.hidden = false; }

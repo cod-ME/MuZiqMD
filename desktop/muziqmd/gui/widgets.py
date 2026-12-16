@@ -521,3 +521,117 @@ def small_combo(min_chars=8):
     c.currentIndexChanged.connect(fit)
     c.model().rowsInserted.connect(lambda *a: fit())
     return c
+
+
+class ThresholdSlider(QWidget):
+    """A slider for a loudness threshold (dB) with the live level drawn on the same track: the bar
+    shows how loud it is right now, the handle is the line it has to cross. Drag the handle, click
+    the track, or use the arrow keys (Shift: 5 dB a step). level_fn() -> (level dB, crossing?) or None."""
+    valueChanged = Signal(float)
+
+    def __init__(self, ctx, lo, hi, value, level_fn=None, name="Threshold"):
+        super().__init__()
+        self.ctx, self.lo, self.hi = ctx, float(lo), float(hi)
+        self.value = max(self.lo, min(self.hi, float(value)))
+        self.level_fn = level_fn
+        self.level, self.peak, self.on = None, None, False
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setMinimumWidth(px(200))
+        self.setMaximumWidth(px(420))
+        self.setFixedHeight(px(30))
+        self.setAccessibleName(name)
+        self.timer = QTimer(self)
+        self.timer.setInterval(70)
+        self.timer.timeout.connect(self._poll)
+
+    def showEvent(self, e):
+        if self.level_fn:
+            self.timer.start()
+        super().showEvent(e)
+
+    def hideEvent(self, e):
+        self.timer.stop()
+        super().hideEvent(e)
+
+    def _poll(self):
+        got = self.level_fn() if self.level_fn else None
+        if got is None:
+            self.level = self.peak = None
+            self.on = False
+        else:
+            self.level, self.on = got
+            # a peak line that falls back slowly, so a word is easy to read
+            self.peak = self.level if self.peak is None or self.level > self.peak else self.peak - 0.6
+        self.update()
+
+    def _x(self, db):
+        m = px(10)
+        return m + (max(self.lo, min(self.hi, db)) - self.lo) / (self.hi - self.lo) * (self.width() - 2 * m)
+
+    def _db(self, x):
+        m = px(10)
+        return self.lo + (x - m) / max(1, self.width() - 2 * m) * (self.hi - self.lo)
+
+    def set_value(self, v, emit=True):
+        v = round(max(self.lo, min(self.hi, v)))
+        if v != self.value:
+            self.value = v
+            self.update()
+            if emit:
+                self.valueChanged.emit(float(v))
+
+    def mousePressEvent(self, e):
+        self.set_value(self._db(e.position().x()))
+
+    def mouseMoveEvent(self, e):
+        if e.buttons() & Qt.MouseButton.LeftButton:
+            self.set_value(self._db(e.position().x()))
+
+    def keyPressEvent(self, e):
+        step = 5 if e.modifiers() & Qt.KeyboardModifier.ShiftModifier else 1
+        if e.key() in (Qt.Key.Key_Left, Qt.Key.Key_Down):
+            self.set_value(self.value - step)
+        elif e.key() in (Qt.Key.Key_Right, Qt.Key.Key_Up):
+            self.set_value(self.value + step)
+        else:
+            super().keyPressEvent(e)
+
+    def wheelEvent(self, e):
+        self.set_value(self.value + (1 if e.angleDelta().y() > 0 else -1))
+
+    def paintEvent(self, e):
+        pal = self.ctx.pal
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        h = self.height()
+        th = px(8)
+        y = (h - th) / 2
+        m = px(10)
+        track = QRect(int(m), int(y), int(self.width() - 2 * m), int(th))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(pal.surface2))
+        p.drawRoundedRect(track, th / 2, th / 2)
+        if self.level is not None:
+            lx = self._x(self.level)
+            col = QColor(pal.accent if self.on else pal.muted)
+            col.setAlpha(230 if self.on else 150)
+            p.setBrush(col)
+            p.drawRoundedRect(QRect(int(m), int(y), max(int(th), int(lx - m)), int(th)), th / 2, th / 2)
+            if self.peak is not None:
+                px_ = int(self._x(self.peak))
+                p.setBrush(QColor(pal.text))
+                p.drawRect(QRect(px_ - 1, int(y), 2, int(th)))
+        # the handle: the line the level has to cross
+        hx = self._x(self.value)
+        p.setBrush(QColor(pal.accent))
+        if self.hasFocus():
+            ring = QColor(pal.accent)
+            ring.setAlpha(80)
+            p.setBrush(ring)
+            p.drawEllipse(QPoint(int(hx), int(h / 2)), px(12), px(12))
+            p.setBrush(QColor(pal.accent))
+        p.drawEllipse(QPoint(int(hx), int(h / 2)), px(8), px(8))
+        p.setBrush(QColor(pal.on_accent))
+        p.drawRect(QRect(int(hx) - 1, int(h / 2) - px(4), 2, px(8)))
+        p.end()

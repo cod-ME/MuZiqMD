@@ -14,7 +14,7 @@ from ..core.shuffle import all_profiles
 from ..core.util import ago, plural, ui_path
 from . import icons
 from .theme import ACCENTS, THEMES, logo_pixmap
-from .widgets import Card, ElidedLabel, FlowLayout, IconButton, Line, ScrollPage, button, chip, label
+from .widgets import Card, ElidedLabel, FlowLayout, IconButton, Line, ScrollPage, ThresholdSlider, button, chip, label
 from .metrics import px
 
 SECTIONS = [("library", "Library"), ("look", "Look"), ("playback", "Playback"), ("shuffle", "Shuffle"),
@@ -396,12 +396,70 @@ class SettingsPage(ScrollPage):
         lay.addLayout(row)
         lay.addWidget(Line())
         lay.addWidget(label("Automatic volume", "SubTitle"))
+        duck = ctx.duck
+
+        def other_level():
+            if duck.thread is None:
+                return None
+            duck.calibrate()
+            v = duck.other_seen
+            return (20 * __import__("math").log10(v) if v > 1e-5 else -120.0), duck.other > 0.0
+
         lay.addWidget(switch("Lower the music while other apps make sound — games, videos in the browser, calls, "
                              "ringtones and notifications", S_.get("autoDuck") is True,
-                             lambda v: (S_.save(autoDuck=v), ctx.duck.apply_settings(),
+                             lambda v: (S_.save(autoDuck=v), duck.apply_settings(),
                                         QTimer.singleShot(400, lambda: ctx.go("settings/playback")))))
-        lay.addWidget(switch("…and while you talk into the microphone (when an app is recording)",
-                             S_.get("duckMic") is True, lambda v: S_.save(duckMic=v)))
+        if S_.get("autoDuck") is True:
+            odb = float(S_.get("duckOtherDb") if S_.get("duckOtherDb") is not None else -30)
+            otxt = label("", muted=True)
+
+            def other_txt(v):
+                otxt.setText("Other apps count when they’re louder than %d dB (the line). The bar shows the loudest "
+                             "one right now." % v)
+            other_txt(odb)
+            osl = ThresholdSlider(ctx, -60, -10, odb, other_level, "Other apps count when louder than")
+            osl.valueChanged.connect(lambda v: (other_txt(v), S_.save(duckOtherDb=v)))
+            lay.addWidget(osl)
+            lay.addWidget(otxt)
+
+        def voice_switch(v):
+            if v and not S_.get("duckVoiceAsked"):
+                if not ctx.confirm("Listen for voices?",
+                                   "To hear when someone talks to you, MuZiqMD listens to your microphone while music "
+                                   "plays, and while this page shows its level.\n\nIt only measures how loud voices "
+                                   "are around you: the sound is never recorded, saved or sent anywhere.\n\n"
+                                   + ("Windows shows the microphone in use in the taskbar while it listens. "
+                                      if os.name == "nt" else
+                                      "Your desktop may show that the microphone is in use while it listens. ")
+                                   + "On a laptop running on battery, listening all the time uses a little more power.",
+                                   ok="Listen for voices"):
+                    QTimer.singleShot(0, lambda: ctx.go("settings/playback"))
+                    return
+                S_.save(duckVoiceAsked=True)
+            S_.save(duckVoice=v)
+            duck.apply_settings()
+            QTimer.singleShot(400, lambda: ctx.go("settings/playback"))
+
+        lay.addWidget(switch("Lower the music when someone talks to you (listens to the microphone while music "
+                             "plays; nothing is recorded)", S_.get("duckVoice") is True, voice_switch))
+        if S_.get("duckVoice") is True:
+            vdb = float(S_.get("duckVoiceDb") if S_.get("duckVoiceDb") is not None else -45)
+            vtxt = label("", muted=True, wrap=True)
+
+            def voice_txt(v):
+                vtxt.setText("Voices count when they’re louder than %d dB (the line). Talk the way people talk to "
+                             "you, and set the line just under where the bar reaches; the white mark is the loudest "
+                             "moment." % v)
+            voice_txt(vdb)
+
+            def voice_level():
+                duck.calibrate()
+                got = duck.voice_level()
+                return None if got is None else (got[0], got[2])
+            vsl = ThresholdSlider(ctx, -70, -15, vdb, voice_level, "Voices count when louder than")
+            vsl.valueChanged.connect(lambda v: (voice_txt(v), S_.save(duckVoiceDb=v), duck.apply_settings()))
+            lay.addWidget(vsl)
+            lay.addWidget(vtxt)
         dl = QSlider(Qt.Orientation.Horizontal)
         dl.setRange(5, 90)
         dl.setValue(int(round(float(S_.get("duckLevel") or 0.35) * 100)))
@@ -412,11 +470,22 @@ class SettingsPage(ScrollPage):
                                            S_.save(duckLevel=v / 100)))
         lay.addWidget(dl)
         lay.addWidget(dlab)
-        st = ctx.duck.error or (("Listening through " + ctx.duck.backend) if ctx.duck.thread else "")
-        if ctx.duck.thread and ctx.duck.ignored and not ctx.duck.error:
-            st += (". Not counted, because they play MuZiqMD’s own music back: " + ", ".join(ctx.duck.ignored[:4]))
+        bits = []
+        if duck.error:
+            bits.append(duck.error)
+        elif duck.thread:
+            bits.append("Other apps: listening through " + duck.backend)
+            if duck.ignored:
+                bits.append("not counted, because they play MuZiqMD’s own music back: " + ", ".join(duck.ignored[:4]))
+        if duck.voice is not None:
+            if duck.voice.error:
+                bits.append(duck.voice.error)
+            elif duck.voice.device:
+                bits.append("Voices: " + duck.voice.device)
+        st = "; ".join(bits)
         if st:
-            lay.addWidget(label(st, error=bool(ctx.duck.error), faint=not ctx.duck.error, wrap=True))
+            lay.addWidget(label(st, error=bool(duck.error or (duck.voice and duck.voice.error)),
+                                faint=not (duck.error or (duck.voice and duck.voice.error)), wrap=True))
         lay.addWidget(Line())
         lay.addWidget(label("Podcasts and audiobooks", "SubTitle"))
         lay.addWidget(switch("Podcasts: resume where you left off", S_.get("resumePodcasts", True),

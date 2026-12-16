@@ -293,6 +293,9 @@ public final class PlayerCore implements AudioManager.OnAudioFocusChangeListener
                     break;
                 case "play": play(); break;
                 case "pause": pause(); break;
+                // the app's own Next / Previous: the same as the notification's and the widget's
+                case "next": next(); break;
+                case "prev": prev(); break;
                 case "seek": seek(Double.parseDouble(arg)); break;
                 case "volume":
                     volume = (float) Math.max(0, Math.min(1, Double.parseDouble(arg)));
@@ -702,11 +705,22 @@ public final class PlayerCore implements AudioManager.OnAudioFocusChangeListener
         updateSession();
     }
 
+    /** Next, from any button: the app's, the notification's, the widget's, a headset's. After a podcast
+     *  episode it goes to the next episode you haven't finished; at the end of the queue (no repeat) it
+     *  stops at the start of the last song. */
     synchronized void next() {
         if (guest != null) { Link.the.tell(guest, "next"); return; }
-        if (queue.isEmpty()) return;
-        if (index + 1 < queue.size()) { load(index + 1, true, 0); return; }
-        if ("all".equals(repeat)) { peekIndex(); applyLapIfNeeded(); load(0, true, 0); }
+        if (queue.isEmpty() || index < 0) return;
+        int ni = index + 1;
+        if (cur != null && cur.item.pod && !"one".equals(repeat)) {
+            int i = ni;
+            while (i < queue.size() && queue.get(i).pod && queue.get(i).done) i++;
+            if (i < queue.size()) ni = i;
+        }
+        if (ni < queue.size()) { load(ni, true, 0); return; }
+        if ("all".equals(repeat)) { peekIndex(); applyLapIfNeeded(); load(0, true, 0); return; }
+        pause();
+        seek(0);
     }
 
     synchronized void prev() {
@@ -874,10 +888,15 @@ public final class PlayerCore implements AudioManager.OnAudioFocusChangeListener
     // ---------------- auto-volume ----------------
     /** Turn the music down while other apps make sound (games, videos, navigation, calls, ringtones)
      *  or record from the microphone; back up when they stop. */
-    void setAutoDuck(final boolean on, final float level, final boolean mic) {
+    void setAutoDuck(final boolean on, final float level, final boolean mic, final boolean voiceWanted, final double voiceDb) {
         main.post(new Runnable() {
             @Override public void run() {
                 autoDuckOn = on; autoDuckLevel = Math.max(0.05f, Math.min(0.9f, level)); autoDuckMic = mic;
+                voiceOn = voiceWanted;
+                voice.det.threshold = Math.max(-70, Math.min(-15, voiceDb));
+                voiceSync();
+                PlayerService s = PlayerService.instance;
+                if (s != null) s.update();      // the notification's service also says it uses the microphone now (or not)
                 if (on && playbackCb == null && Build.VERSION.SDK_INT >= 26) {
                     AudioManager.AudioPlaybackCallback cb = new AudioManager.AudioPlaybackCallback() {
                         @Override public void onPlaybackConfigChanged(List<android.media.AudioPlaybackConfiguration> configs) { checkOthers(configs); }
@@ -925,7 +944,8 @@ public final class PlayerCore implements AudioManager.OnAudioFocusChangeListener
     }
 
     void retargetDuck() {
-        autoDuckTarget = autoDuckOn && (othersPlaying || (autoDuckMic && micBusy)) ? autoDuckLevel : 1f;
+        boolean others = autoDuckOn && (othersPlaying || (autoDuckMic && micBusy));
+        autoDuckTarget = others || (voiceOn && voiceTalking) ? autoDuckLevel : 1f;
         main.removeCallbacks(duckRamp);
         main.post(duckRamp);
     }
@@ -939,6 +959,78 @@ public final class PlayerCore implements AudioManager.OnAudioFocusChangeListener
             if (autoDuck != autoDuckTarget) main.postDelayed(this, 50);
         }
     };
+
+    // ---------------- someone talking to you (the microphone; see VoiceDuck) ----------------
+    volatile boolean voiceOn, voiceTalking;
+    volatile long calibrateUntil;            // Settings shows the level until then: listen even while paused
+    android.media.audiofx.Visualizer levelViz;
+    final VoiceDuck voice = new VoiceDuck(new VoiceDuck.Own() {
+        @Override public double db() { return ownDb(); }
+    }, new VoiceDuck.Change() {
+        @Override public void talking(final boolean on) {
+            main.post(new Runnable() { @Override public void run() { voiceTalking = on; retargetDuck(); } });
+        }
+    });
+
+    /** Listen while the setting is on and music plays (or Settings shows the level); let go of the
+     *  microphone a few seconds after a pause, not at every one. */
+    void voiceSync() {
+        boolean want = voiceOn && (snapPlaying || wantPlay || System.currentTimeMillis() < calibrateUntil) && out == null && guest == null;
+        main.removeCallbacks(voiceLater);
+        if (want) voice.listen(true);
+        else if (voice.running()) main.postDelayed(voiceLater, 4000);
+        if (!want && !voice.running()) releaseLevelViz();
+    }
+
+    final Runnable voiceLater = new Runnable() {
+        @Override public void run() {
+            boolean want = voiceOn && (snapPlaying || wantPlay || System.currentTimeMillis() < calibrateUntil) && out == null && guest == null;
+            if (!want) { voice.listen(false); releaseLevelViz(); voiceTalking = false; retargetDuck(); }
+        }
+    };
+
+    void calibrate() {
+        calibrateUntil = System.currentTimeMillis() + 2500;
+        main.post(new Runnable() { @Override public void run() { voiceSync(); } });
+    }
+
+    /** This app's own music right now (dB of its RMS), for telling it apart from a voice; NaN when quiet. */
+    double ownDb() {
+        if (!snapPlaying) return Double.NaN;
+        try {
+            synchronized (this) {
+                if (levelViz == null) {
+                    levelViz = new android.media.audiofx.Visualizer(sessionId);
+                    levelViz.setMeasurementMode(android.media.audiofx.Visualizer.MEASUREMENT_MODE_PEAK_RMS);
+                    levelViz.setEnabled(true);
+                }
+            }
+            android.media.audiofx.Visualizer.MeasurementPeakRms m = new android.media.audiofx.Visualizer.MeasurementPeakRms();
+            if (levelViz.getMeasurementPeakRms(m) != android.media.audiofx.Visualizer.SUCCESS) return Double.NaN;
+            return m.mRms <= -9600 ? Double.NaN : m.mRms / 100.0 - 3;
+        } catch (Throwable t) {
+            return Double.NaN;
+        }
+    }
+
+    synchronized void releaseLevelViz() {
+        if (levelViz != null) { try { levelViz.setEnabled(false); levelViz.release(); } catch (Throwable ignored) { } levelViz = null; }
+    }
+
+    /** For the meter in Settings. */
+    String voiceJson() {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("on", voiceOn);
+            o.put("running", voice.running());
+            o.put("allowed", VoiceDuck.allowed());
+            o.put("level", Math.max(-120, voice.det.level));
+            o.put("talking", voice.det.talkingNow());
+            o.put("silenced", voice.silenced);
+            o.put("status", voice.status);
+            return o.toString();
+        } catch (Exception e) { return "{}"; }
+    }
 
     // ---------------- visualiser ----------------
     boolean vizWanted, vizSuspended;
@@ -1375,6 +1467,7 @@ public final class PlayerCore implements AudioManager.OnAudioFocusChangeListener
     }
 
     void refreshUi() {
+        if (voiceOn || voice.running()) voiceSync();
         PlayerService s = PlayerService.instance;
         if (s != null) s.update();
         PlayerWidget.updateAll(ctx);

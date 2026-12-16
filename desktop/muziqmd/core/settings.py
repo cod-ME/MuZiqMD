@@ -57,7 +57,8 @@ DEFAULTS = {
     # small covers in song lists, the visualiser, lists follow the playing song
     "thumbs": True, "visualizer": True, "vizStyle": "bars", "followPlaying": True,
     # lower the music while other apps (games, calls, browser, microphone) make sound
-    "autoDuck": False, "duckLevel": 0.35, "duckMic": False,
+    "autoDuck": False, "duckLevel": 0.35, "duckMic": False, "duckOtherDb": -30.0, "duckVoice": False,
+    "duckVoiceDb": -45.0, "duckVoiceAsked": False,
     # seconds the seek buttons jump (music; podcasts/audiobooks use 15 back / 30 forward)
     "seekStep": 10,
     # the page the app opens on ("now": Now playing, "last": where you left off); the waveform in the

@@ -1,7 +1,9 @@
-"""Build the portable Windows (x64) version of MuZiqMD from Linux:
-  runtime/   CPython 3.12 (conda-forge) + PySide6, PyAV, numpy, mutagen wheels
-             + the muziqmd package, trimmed to the Qt modules the app uses
-  MuZiqMD.exe, MuZiqMD-TUI.exe   small launchers (cross-compiled with zig)
+"""Build the portable Windows (x64) version of MuZiqMD from Linux. The folder it makes is plain files:
+  MuZiqMD.exe, MuZiqMD-TUI.exe   Python itself under MuZiqMD's name (host.c), linked to python312.dll
+  python312.dll and the DLLs it needs, Lib/ and DLLs/   CPython 3.12 (conda-forge)
+  Lib/site-packages/   PySide6, PyAV, numpy, mutagen wheels and the muziqmd package, unpacked
+There is one process (no launcher starting another program), no archive inside the zip, and no other
+program in it: virus scanners can look at every file, and the build stops if that ever changes.
 usage: build.py APP_PACKAGE_DIR VERSION OUT_ZIP
        build.py --check        (are the tools it needs here? exit status 0 = yes)
 
@@ -11,6 +13,7 @@ Needs: zig (the `zig` command, or the `ziglang` Python package), and the Python 
 MUZIQMD_ZIG=/path/to/zig picks a particular zig."""
 import importlib.util
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -35,7 +38,7 @@ SYSTEM_DLLS = {"kernel32.dll", "user32.dll", "gdi32.dll", "advapi32.dll", "shell
                "hid.dll", "powrprof.dll", "dcomp.dll", "d3dcompiler_47.dll", "bluetoothapis.dll", "wlanapi.dll",
                "evr.dll", "mfcore.dll", "dxva2.dll", "mscms.dll", "credui.dll", "runtimeobject.dll", "synchronization.dll",
                "api-ms-win-core-synch-l1-2-0.dll", "winspool.drv", "dsound.dll", "msimg32.dll", "usp10.dll",
-               "zlib1.dll"}
+               "zlib1.dll", "avicap32.dll", "pdh.dll", "icuuc.dll", "uiautomationcore.dll"}
 
 
 ARCH_PKG = {"zig": "zig", "pip": "python-pip", "pefile": "python-pefile", "zstandard": "python-zstandard"}
@@ -103,7 +106,7 @@ def trim_pyside(sp):
     roots.append(os.path.join(sp, "shiboken6", "Shiboken.pyd"))
     # every DLL that can be found in PySide6/ or the runtime folder, by lower-case name
     have = {}
-    for base in (pys, os.path.join(sp, "shiboken6"), os.path.dirname(os.path.dirname(os.path.dirname(sp)))):
+    for base in (pys, os.path.join(sp, "shiboken6"), os.path.dirname(os.path.dirname(sp))):
         for f in os.listdir(base):
             if f.lower().endswith(".dll"):
                 have.setdefault(f.lower(), os.path.join(base, f))
@@ -162,6 +165,67 @@ def check_all(runtime):
     return problems
 
 
+# Files a Windows package never needs: build headers and import libraries, type stubs, tests.
+JUNK_EXT = (".h", ".lib", ".a", ".pyi", ".pxd", ".pdb", ".cmake", ".pc")
+JUNK_DIRS = ("tests", "test", "include", "libs", "pkgconfig")
+# What may not be in the package: archives a scanner can't look inside, and programs other than ours.
+ARCHIVE_EXT = (".zip", ".gz", ".tgz", ".zst", ".conda", ".whl", ".egg", ".7z", ".tar", ".bz2", ".xz", ".lzma",
+               ".cab", ".rar", ".npz", ".jar", ".msi")
+OUR_EXES = {"MuZiqMD.exe", "MuZiqMD-TUI.exe"}
+
+
+def trim(stage):
+    removed = 0
+    for root, dirs, files in os.walk(stage, topdown=True):
+        rel = os.path.relpath(root, stage).replace(os.sep, "/")
+        for d in list(dirs):
+            # tests and build headers anywhere in the libraries; Python's own launcher copies for venvs
+            if (d in JUNK_DIRS and rel != ".") or (rel == "Lib/venv" and d == "scripts"):
+                shutil.rmtree(os.path.join(root, d))
+                dirs.remove(d)
+                removed += 1
+        for f in files:
+            low = f.lower()
+            # (and scripts: Python's ctypes carries a macOS helper .bat)
+            if low.endswith(JUNK_EXT) or low.endswith((".pkl.gz", ".npy", ".bat", ".cmd", ".ps1", ".vbs")):
+                os.remove(os.path.join(root, f))
+                removed += 1
+    for d in ("include", "libs", "Scripts", "Tools", "conda-meta", "etc", "share", "Library"):
+        if os.path.isdir(os.path.join(stage, d)):
+            shutil.rmtree(os.path.join(stage, d))
+            removed += 1
+    print("  removed %d files and folders the app doesn't use" % removed)
+
+
+def inspectable(stage):
+    """Everything a scanner might worry about, as a list (empty = fine)."""
+    bad = []
+    for root, _, files in os.walk(stage):
+        for f in files:
+            rel = os.path.relpath(os.path.join(root, f), stage).replace(os.sep, "/")
+            low = f.lower()
+            if low.endswith(ARCHIVE_EXT) or f.startswith("."):
+                bad.append("archive or hidden file: " + rel)
+            elif low.endswith((".exe", ".com", ".scr", ".bat", ".cmd", ".ps1", ".vbs", ".msi")) and rel not in OUR_EXES:
+                bad.append("program: " + rel)
+    return bad
+
+
+def version_rc(version, cli=False):
+    """launcher.rc with this version in it, in WORK (for the terminal player: its own name)."""
+    nums = [int(x) for x in re.findall(r"\d+", version)[:3]] + [0, 0, 0]
+    with open(os.path.join(HERE, "launcher.rc"), encoding="utf-8") as f:
+        rc = f.read()
+    rc = re.sub(r"#define MUZ_VERSION_NUM .*", "#define MUZ_VERSION_NUM %d,%d,%d,0" % tuple(nums[:3]), rc)
+    rc = re.sub(r'#define MUZ_VERSION_STR .*', '#define MUZ_VERSION_STR "%s"' % version, rc)
+    for name in ("muziqmd.ico", "app.manifest"):      # next to it (the resource compiler wants them there)
+        shutil.copy2(os.path.join(HERE, name), os.path.join(WORK, name))
+    out = os.path.join(WORK, "launcher-cli.rc" if cli else "launcher.rc")
+    with open(out, "w", encoding="utf-8") as f:
+        f.write(("#define MUZIQMD_CLI 1\n" if cli else "") + rc)
+    return out
+
+
 def main(app_pkg, version, out_zip):
     miss = missing()
     if miss:           # say so now, not after downloading Python and Qt
@@ -173,10 +237,12 @@ def main(app_pkg, version, out_zip):
     os.makedirs(WORK, exist_ok=True)
     stage = os.path.join(WORK, "MuZiqMD")
     shutil.rmtree(stage, ignore_errors=True)
-    runtime = os.path.join(stage, "runtime")
     print("• Python runtime")
-    fetch_python.main(runtime)
-    sp = os.path.join(runtime, "Lib", "site-packages")
+    # (the downloads are kept in WORK/.conda-cache, outside the folder that gets zipped)
+    fetch_python.main(stage, cache=os.path.join(WORK, ".conda-cache"))
+    for f in ("python.exe", "pythonw.exe"):
+        os.remove(os.path.join(stage, f))       # MuZiqMD.exe and MuZiqMD-TUI.exe are the Python here
+    sp = os.path.join(stage, "Lib", "site-packages")
     print("• wheels")
     wheels = os.path.join(WORK, "wheels")
     os.makedirs(wheels, exist_ok=True)
@@ -201,30 +267,28 @@ def main(app_pkg, version, out_zip):
         zipfile.ZipFile(os.path.join(wheels, w)).extractall(sp)
     print("• trimming Qt to what MuZiqMD uses")
     trim_pyside(sp)
-    for junk in ("numpy/tests", "numpy/_core/tests", "numpy/f2py", "numpy/testing/tests", "av/tests"):
-        shutil.rmtree(os.path.join(sp, junk), ignore_errors=True)
     print("• app")
     shutil.copytree(app_pkg, os.path.join(sp, "muziqmd"), ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "tests"))
     with open(os.path.join(sp, "muziqmd", "_version.py"), "w") as f:
         f.write('VERSION = "%s"\n' % version)
-    print("• launchers")
-    zig = find_zig() + ["cc", "-target", "x86_64-windows-gnu", "-O2", "-municode"]
-    src = os.path.join(HERE, "launcher.c")
-    rc = os.path.join(HERE, "launcher.rc")
-    run(*zig, "-Wl,--subsystem,windows", src, rc, "-o", os.path.join(stage, "MuZiqMD.exe"), cwd=HERE)
-    run(*zig, "-DMUZIQMD_CLI", src, rc, "-o", os.path.join(stage, "MuZiqMD-TUI.exe"), cwd=HERE)
-    # Python itself under MuZiqMD's name (Task Manager shows "MuZiqMD", not "Python")
-    run(*zig, "-Wl,--subsystem,windows", os.path.join(HERE, "host.c"), rc, "-lshell32", "-o",
-        os.path.join(runtime, "MuZiqMD.exe"), cwd=HERE)
-    for f in os.listdir(runtime):
-        if f.endswith(".pdb"):
-            os.remove(os.path.join(runtime, f))
-    for f in os.listdir(stage):
-        if f.endswith(".pdb"):
-            os.remove(os.path.join(stage, f))
-    for f in os.listdir(HERE):
-        if f.endswith(".pdb"):
-            os.remove(os.path.join(HERE, f))
+    print("• trimming")
+    trim(stage)
+    print("• MuZiqMD.exe and MuZiqMD-TUI.exe")
+    dll = next(f for f in os.listdir(stage) if re.fullmatch(r"python3\d+\.dll", f, re.I))
+    implib = os.path.join(WORK, "implib")
+    os.makedirs(implib, exist_ok=True)
+    with open(os.path.join(implib, "python.def"), "w") as f:
+        f.write("LIBRARY %s\nEXPORTS\nPy_Main\n" % dll)
+    run(*find_zig(), "dlltool", "-m", "i386:x86-64", "-d", os.path.join(implib, "python.def"),
+        "-l", os.path.join(implib, "libpython.a"))
+    cc = find_zig() + ["cc", "-target", "x86_64-windows-gnu", "-O2", "-s", "-municode", os.path.join(HERE, "host.c")]
+    link = ["-L" + implib, "-lpython", "-lshell32", "-luser32"]
+    run(*cc, version_rc(version), "-Wl,--subsystem,windows", *link, "-o", os.path.join(stage, "MuZiqMD.exe"), cwd=WORK)
+    run(*cc, "-DMUZIQMD_CLI", version_rc(version, cli=True), *link, "-o", os.path.join(stage, "MuZiqMD-TUI.exe"), cwd=WORK)
+    for d in (stage, WORK, HERE):
+        for f in os.listdir(d):
+            if f.endswith(".pdb"):
+                os.remove(os.path.join(d, f))
     with open(os.path.join(stage, "README.txt"), "w", newline="\r\n") as f:
         f.write(README.replace("{version}", version))
     # the licence (GPL-3.0) and the licences of what's bundled
@@ -235,15 +299,20 @@ def main(app_pkg, version, out_zip):
             with open(src, encoding="utf-8") as f, open(os.path.join(stage, dest), "w", encoding="utf-8", newline="\r\n") as o:
                 o.write(f.read())
     print("• checking every DLL can be found")
-    problems = check_all(runtime)
-    for dll, users in sorted(problems.items()):
-        print("  unresolved %s (used by %s)" % (dll, ", ".join(users[:3])))
+    problems = check_all(stage)
+    for dll_name, users in sorted(problems.items()):
+        print("  unresolved %s (used by %s)" % (dll_name, ", ".join(users[:3])))
+    print("• checking there's nothing a virus scanner can't look into")
+    bad = inspectable(stage)
+    if bad:
+        sys.exit("Windows build: the package would hold\n  " + "\n  ".join(bad[:20]))
     print("• zip")
     if os.path.exists(out_zip):
         os.remove(out_zip)
     with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-        for root, _, files in os.walk(stage):
-            for f in files:
+        for root, dirs, files in os.walk(stage):
+            dirs.sort()
+            for f in sorted(files):
                 full = os.path.join(root, f)
                 z.write(full, os.path.relpath(full, os.path.dirname(stage)))
     print("  %s (%.1f MB)" % (out_zip, os.path.getsize(out_zip) / 1e6))
@@ -259,8 +328,10 @@ Getting started
      first time: choose "More info" -> "Run anyway".
   3. In Settings -> Library, add the folder where your music lives.
 
-Keep the "runtime" folder next to MuZiqMD.exe — it holds the bundled Python
-and Qt, so nothing else needs to be installed.
+Keep everything in this folder together: the Lib and DLLs folders and the
+.dll files next to MuZiqMD.exe are the bundled Python and Qt, so nothing
+else needs to be installed. MuZiqMD runs as one program, MuZiqMD.exe (it is
+Python itself under MuZiqMD's name, with the app in Lib\site-packages).
 
 Your settings, history and playlists are stored in %APPDATA%\\MuZiqMD, and
 downloaded podcast episodes in %LOCALAPPDATA%\\MuZiqMD.
@@ -277,7 +348,8 @@ Your devices
 
 Updates
   Settings -> About -> Check for updates downloads the newest version into
-  your Downloads folder and installs it over this folder.
+  your Downloads folder and puts it in place of this one (MuZiqMD does that
+  itself, then opens again).
 
 MuZiqMD is free software under the GNU GPL, version 3 or later (LICENSE.txt).
 Source code and releases: https://github.com/cod-ME/MuZiqMD

@@ -2,7 +2,7 @@
 
 Linux: the short name (top, ps, pgrep, system monitors) is set with prctl, and the full command line
 (ps aux, htop) is written over in place. Windows gets its name from the program that runs it
-(runtime\\MuZiqMD.exe, see tools/windows/host.c), so there's nothing to do here."""
+(MuZiqMD.exe is Python under MuZiqMD's name, see tools/windows/host.c), so there's nothing to do here."""
 import ctypes
 import sys
 

@@ -281,7 +281,22 @@ final class LocalApi {
             case "/api/analyze": return Analyzer.analyze(new JSONObject(body).getString("path")).toString();
             case "/api/duck": {
                 JSONObject o = new JSONObject(body);
-                MuzApp.app.player.setAutoDuck(o.optBoolean("on"), (float) o.optDouble("level", 0.35), o.optBoolean("mic", true));
+                MuzApp.app.player.setAutoDuck(o.optBoolean("on"), (float) o.optDouble("level", 0.35), o.optBoolean("mic", true),
+                        o.optBoolean("voice", false), o.optDouble("voiceDb", -45));
+                return "{\"ok\":true}";
+            }
+            case "/api/duck/level": {
+                // Settings shows the microphone's level: keep listening for a moment more, even if paused
+                if (body != null && !body.isEmpty() && new JSONObject(body).optBoolean("calibrate")) MuzApp.app.player.calibrate();
+                return MuzApp.app.player.voiceJson();
+            }
+            case "/api/micperm": {
+                act.runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        if (act.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                            act.requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, 42);
+                    }
+                });
                 return "{\"ok\":true}";
             }
             case "/api/vizperm": {

@@ -170,6 +170,9 @@ export class Player {
   }
 
   next() {
+    // Android: the native player moves on itself (as it does for the notification, the widget and a
+    // headset), so the app's buttons can't disagree with it about where in the queue it is
+    if (this.engine.skip) { if (this.order.length || this.engine.playing) this.engine.skip(1); return; }
     if (!this.order.length) return;
     const unplayed = this.current && this.current.podcast ? this.unplayedFrom(this.pos + 1) : -1;
     if (unplayed >= 0) this.pos = unplayed;
@@ -184,6 +187,7 @@ export class Player {
     this.afterAdvance();
   }
   prev() {
+    if (this.engine.skip) { if (this.order.length || this.engine.playing) this.engine.skip(-1); return; }
     if (this.engine.position > 3 || this.pos <= 0) { this.engine.seek(0); this.emit('seek'); return; }
     this.pos--;
     this.queueChanged(true, true, { manual: true });
@@ -362,6 +366,8 @@ class NativeEngine {
   pause() { this.st = { ...this.st, pos: this.position, playing: false, at: performance.now() }; this.hold = performance.now() + 1500; this.p.emit('state'); this.schedule(); this.cmd('pause'); }
   seek(t) { this.st = { ...this.st, pos: t, at: performance.now() }; this.hold = Math.max(this.hold, performance.now() + 600); this.p.emit('time'); this.cmd('seek', t); }
   stopAtEnd() { /* native handles the end of the queue itself */ }
+  // Next / Previous run in the native player; its notice (a few ms later) brings the new song here
+  skip(dir) { this.hold = 0; this.cmd(dir > 0 ? 'next' : 'prev'); }
   setVolume(v) { this.cmd('volume', v); }
   setSpeed(x) { this.cmd('speed', x); }
   setSleep(sl) { this.cmd('sleep', sl ? { mode: sl.mode, at: sl.at, fade: true } : null); }

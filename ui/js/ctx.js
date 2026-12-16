@@ -37,7 +37,7 @@ export const DEFAULT_SETTINGS = {
   navOrder: null, navHidden: [], sideFold: {}, sideH: {},
   thumbs: true, visualizer: true, followPlaying: true, seekStep: 10,
   customMoods: [],
-  autoDuck: false, duckLevel: 0.35, duckMic: true,
+  autoDuck: false, duckLevel: 0.35, duckMic: true, duckVoice: false, duckVoiceDb: -45,
   // the whole song's waveform in the seek bar; lyrics beside the page (wide screens); how far a section
   // is dragged before it fills the screen (%); built-in moods you removed; the bottom tabs' order
   waveformSeek: true, lyricsPanel: true, fillAt: 85, hiddenMoods: [], tabOrder: null,

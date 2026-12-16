@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "muziqmd"
-version = "2.6.1"
+version = "2.7.0"
 description = "Local music player: library, true and advanced shuffle, stats, lyrics, SmartDJ, podcasts, sync"
 authors = [{ name = "CodME" }]
 license = "GPL-3.0-or-later"

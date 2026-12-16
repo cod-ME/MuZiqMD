@@ -1,0 +1,38 @@
+<p>MuZiqMD plays the music you already have on your phone. It has no account, no ads and no tracking, and it works without the internet.</p>
+
+<p><b>Your library</b></p>
+<ul>
+<li>Every song in the folders you pick, sorted and filtered by artist, album, year, genre, mood or anything in the tags, or browsed folder by folder</li>
+<li>Gapless playback and crossfade, a 10-band equaliser, a sleep timer, and true shuffle (or shuffle styles you set up yourself)</li>
+<li>Lyrics from the songs' tags or .lrc files, scrolling along with the song, full screen if you like</li>
+<li>Edit song details (moods included), rate songs, keep favourites and playlists</li>
+<li>SmartDJ: endless stations built from your own songs (similar tempo, key, mood or artists)</li>
+<li>Podcasts (with downloads, speed control and resume) and audiobooks</li>
+<li>Home screen widgets and controls in the notification</li>
+</ul>
+
+<p><b>Listening stats</b></p>
+<p>What you play most, when you listen (time of day, day of the week), and how much you save compared with a streaming subscription.</p>
+
+<p><b>Your other devices</b></p>
+<ul>
+<li>Sync your plays, favourites, ratings and playlists with MuZiqMD on your computer (Linux or Windows) over your own Wi-Fi: no cloud</li>
+<li>See which of your devices are connected, and play on one of them: your phone controls the music while your computer plays it, without the songs being copied there</li>
+<li>Cast to a TV or speaker on your network (Chromecast and DLNA)</li>
+</ul>
+
+<p><b>Automatic volume</b></p>
+<p>The music goes down while other apps make sound and, if you turn it on, when someone talks to you. For that MuZiqMD listens to the microphone while music plays; it only measures how loud voices are, and nothing is recorded or sent anywhere. You set how loud a voice has to be with a slider that shows the level live. Listening all the time uses more battery.</p>
+
+<p><b>Online, if you want it</b></p>
+<p>MuZiqMD can look up what your files are missing: album covers (Apple's iTunes catalogue and Deezer), lyrics (LRCLIB and AZLyrics, or Musixmatch with your own key), moods (MusicBrainz, or Last.fm with your own key) and related artists for SmartDJ (Deezer). Each of these has its own switch in Settings, Online. Podcast search uses Apple's podcast directory. With the lookups off, MuZiqMD goes online only for the podcasts you subscribe to and to talk to your own devices.</p>
+
+<p><b>Permissions</b></p>
+<ul>
+<li>Music and audio, or all files: to find your music in the folders you choose</li>
+<li>Microphone: for the visualiser (Android's rule for reading the app's own sound), and to hear voices if you turn that on</li>
+<li>Network: online lookups, podcasts, syncing and casting on your local network</li>
+<li>Install apps: only for copies from GitHub, which can update themselves when you ask; a copy from F-Droid is updated by F-Droid</li>
+</ul>
+
+<p>MuZiqMD is free software under the GNU GPL, version 3 or later. The desktop app for Linux and Windows is in the same repository.</p>

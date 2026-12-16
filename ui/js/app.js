@@ -8,7 +8,7 @@ import { Player } from './player.js';
 import { songList } from './songlist.js';
 import { browseView, groupView, albumView, foldersView, playlistsView, playlistView, smartView, newPlaylist } from './views.js';
 import { statsView } from './statsview.js';
-import { settingsView, addFolder } from './settingsview.js';
+import { settingsView, addFolder, sendDuck } from './settingsview.js';
 import { applyTheme, logoEl } from './theme.js';
 import { mountBar, nowView, togglePanel, mountLyricsSide, seekRel } from './nowplaying.js';
 import { logErrors } from './crashes.js';
@@ -584,7 +584,7 @@ async function start() {
   await ctx.lib.loadArtIndex();
   await ctx.lib.load();
   import('./analysis.js').then(m => m.loadAnalysis()).catch(() => {});
-  if (api.isAndroid && ctx.settings.autoDuck) api.post('/api/duck', { on: true, level: ctx.settings.duckLevel || 0.35, mic: ctx.settings.duckMic !== false }).catch(() => {});
+  if (api.isAndroid && (ctx.settings.autoDuck || ctx.settings.duckVoice)) sendDuck();
 
   renderSide(); renderTabs();
   const layoutOpts = () => setLayoutOptions({ fillAt: Math.max(0.6, Math.min(1, (+ctx.settings.fillAt || 85) / 100)), lyrics: ctx.settings.lyricsPanel !== false });
@@ -638,6 +638,7 @@ async function start() {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) ctx.state.refresh(); });
   window.addEventListener('muz-native', async e => {
     if (e.detail === 'permissions' || e.detail === 'resume') {
+      if (api.isAndroid && ctx.settings.duckVoice) sendDuck();     // the microphone may just have been allowed
       ctx.info = await api.get('/api/info').catch(() => ctx.info);
       if (location.hash.startsWith('#/settings')) rerender();
     }

@@ -36,13 +36,13 @@ Get the newest version from the [Releases page](https://github.com/cod-ME/MuZiqM
 
 | Your system | Download | Install |
 |---|---|---|
-| **Windows 10 / 11** (64-bit) | `MuZiqMD-<version>-windows-x64.zip` | Unzip anywhere and run `MuZiqMD.exe`. Python and Qt are included. |
+| **Windows 10 / 11** (64-bit) | `MuZiqMD-<version>-windows-x64.zip` | Unzip anywhere and run `MuZiqMD.exe`. Python and Qt are included. Windows may say the publisher is unknown the first time: "More info", "Run anyway". |
 | **Linux** (any distribution) | `MuZiqMD-<version>-linux.tar.gz` | Unpack and run `./install.sh` — installs for your user, no root needed. |
 | **Arch Linux** | `MuZiqMD-<version>-linux.tar.gz` + `PKGBUILD` | Put both in one folder and run `makepkg -si`. |
-| **Android 7+** | `MuZiqMD-<version>.apk` | Open it on your phone and allow installing from this source. |
+| **Android 7+** | `MuZiqMD-<version>.apk` | Open it on your phone and allow installing from this source. (On its way to F-Droid too: the APK there is this same file, signed by the same key, so you can switch between them.) |
 
 Already have it? **Settings → About → Check for updates** downloads the new version into your Downloads folder and
-installs it for you (Windows, per-user Linux installs and Android).
+installs it for you (Windows, per-user Linux installs and Android). Installed from F-Droid, F-Droid brings the updates.
 
 <details>
 <summary>Linux: what it needs</summary>
@@ -84,7 +84,9 @@ packages are missing, `install.sh` offers to set up a private Python environment
 - **10-band equaliser** with presets, **sleep timer** with a fade-out, a **waveform seek bar**, and a **visualiser**.
 - **True shuffle** that plays every song once — or **shuffle styles** that spread artists and albums apart, favour your
   favourites or avoid what you skip.
-- **Automatic volume** (optional): the music gets quieter while other apps make sound.
+- **Automatic volume** (optional): the music gets quieter while other apps make sound and, if you turn it on, when
+  someone talks to you (it listens to the microphone while music plays; nothing is recorded). A slider sets how loud
+  a voice has to be, with the level shown live.
 
 ### 🎤 Lyrics
 
@@ -174,13 +176,20 @@ and tells you what to install; a part you name must build.
 |---|---|---|
 | `linux` | Python with PySide6 | `sudo pacman -S --needed pyside6` |
 | `windows` (made on Linux) | zig, and Python's pip, pefile and zstandard | `sudo pacman -S --needed zig python-pip python-pefile python-zstandard` |
-| `android` (no Android SDK needed) | JDK 17 or newer, Python's cryptography, git and curl | `sudo pacman -S --needed jdk-openjdk python-cryptography git curl` |
+| `android` | JDK 21 and Python's cryptography; the Android SDK's build-tools 34.0.0 and platform 34 (or git and curl to fetch stand-ins) | `sudo pacman -S --needed jdk21-openjdk python-cryptography git curl` |
 | `source` | zip | `sudo pacman -S --needed zip` |
 
 The Windows build downloads a portable Python and the Windows versions of Qt and the other libraries, and
-cross-compiles the small launchers with zig. The Android build downloads `android.jar` and builds `dx` the first time.
-It signs the APK with `android/muziqmd-release.p12`, or makes a new key there if there isn't one (an APK signed with
-another key won't install over one signed with yours).
+cross-compiles `MuZiqMD.exe` (Python under MuZiqMD's name) with zig. The package is plain files: one program, no
+archives inside it.
+
+The Android build uses the SDK's build-tools 34.0.0 and platform 34 when it finds them (`$ANDROID_HOME`, or install
+them with F-Droid's `sdkmanager`: `pip install sdkmanager`, then
+`ANDROID_HOME=~/android-sdk sdkmanager "build-tools;34.0.0" "platforms;android-34"`). Without them it downloads
+`android.jar` and builds the older `dx` from source; that APK works the same. It signs the APK with
+`android/muziqmd-release.p12`, or makes a new key there if there isn't one (an APK signed with another key won't
+install over one signed with yours). For a release, `tools/android/release.sh` builds the APK exactly as F-Droid
+will, so F-Droid can publish yours: see [packaging/fdroid/README.md](packaging/fdroid/README.md).
 
 Run the desktop app without installing: `cd desktop && python3 -m muziqmd`
 
@@ -194,7 +203,8 @@ Run the desktop app without installing: `cd desktop && python3 -m muziqmd`
 | `desktop/muziqmd/gui` | the desktop interface (PySide6) |
 | `android/` | the Android app: native player, widgets, local server for sync and devices |
 | `ui/` | the Android app's interface (HTML, CSS, JavaScript) |
-| `packaging/`, `tools/` | Linux install files, the Windows and Android builders |
+| `packaging/`, `tools/` | Linux and F-Droid packaging, the Windows and Android builders |
+| `fastlane/` | the Android app's store page (description, screenshots, what's new) for F-Droid |
 | `desktop/tests`, `test/` | tests and a generator for a sample music library |
 | `docs/` | user guide, release notes, images |
 </details>

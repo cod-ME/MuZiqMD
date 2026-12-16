@@ -35,8 +35,9 @@ def extract_conda(path, dest):
                     t.extractall(dest, filter="data")
 
 
-def main(out, prefix="3.12."):
-    cache = os.path.join(os.path.dirname(out.rstrip("/")) or ".", ".conda-cache")
+def main(out, prefix="3.12.", cache=None):
+    # the downloads are kept beside OUT_DIR, never inside it (it's what gets zipped)
+    cache = cache or os.path.join(os.path.dirname(os.path.abspath(out)), ".conda-cache")
     raw = open(fetch(BASE + "repodata.json.zst", cache), "rb").read()
     rd = json.loads(zstandard.ZstdDecompressor().stream_reader(io.BytesIO(raw)).read())
     pk = {**rd.get("packages", {}), **rd.get("packages.conda", {})}

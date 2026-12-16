@@ -86,7 +86,11 @@ def main(argv=None):
     ap.add_argument("--safe-mode", action="store_true",
                     help="start without the last song, automatic volume, media keys, visualiser, sync or scanning")
     ap.add_argument("--version", action="version", version="MuZiqMD " + VERSION)
+    ap.add_argument("--after-update", metavar="PID", help=argparse.SUPPRESS)   # started by an update
     args, rest = ap.parse_known_args(argv[1:])
+    from ..core import update as _update
+    if args.after_update:
+        _update.wait_for_old(args.after_update)
     # first of all: a log, and crash reports (see core/crashlog.py)
     from ..core import crashlog
     from ..core.store import config_dir
@@ -128,6 +132,7 @@ def main(argv=None):
     from .mainwindow import MainWindow
     from .theme import Palette, app_icon
 
+    _update.tidy_after_update()
     core = Core(args.config, args.data, sync_server=not args.no_sync_server)
     server = _single_instance("muziqmd-" + core.device.id, files)
     if server is None:
@@ -148,7 +153,7 @@ def main(argv=None):
     ctx.safe_mode = safe
     if safe:
         # after crashing at start-up twice: this session, none of what runs at start-up
-        core.settings.for_this_session(autoDuck=False, visualizer=False, waveformSeek=False)
+        core.settings.for_this_session(autoDuck=False, duckVoice=False, visualizer=False, waveformSeek=False)
         crashlog.log("safe mode: last song, automatic volume, media keys, visualiser, sync and scan are off")
     ctx.pal = Palette(core.settings)
     apply_look(app, ctx)
@@ -226,7 +231,7 @@ def main(argv=None):
     wake.start(500)
     code = app.exec()
     try:
-        ctx.duck.stop_ev.set()
+        ctx.duck.shutdown()
         if ctx.analysis_job:
             ctx.analysis_job.set()
         player._persist_now()
@@ -240,6 +245,13 @@ def main(argv=None):
     # fetching art and lyrics, the sync server. A job stuck on the network gets two seconds.
     finished = core.close(wait=2.0)
     crashlog.clean_exit()
+    if _update.restart_with:
+        # an update was put in place: the new version starts once this one has let go of its name
+        try:
+            server.close()
+        except Exception:  # noqa: BLE001
+            pass
+        _update.restart_if_updated()
     if not finished:
         for st in (sys.stdout, sys.stderr):
             try:

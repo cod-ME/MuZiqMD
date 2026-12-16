@@ -55,7 +55,33 @@ final class Updater {
         return false;
     }
 
+    /** The app store this copy was installed from, if it's one that keeps its apps up to date (F-Droid and
+     *  the apps that use F-Droid's repositories), else null. Then that store updates MuZiqMD, not the app. */
+    static String store(Context ctx) {
+        String inst = null;
+        try {
+            android.content.pm.PackageManager pm = ctx.getPackageManager();
+            if (Build.VERSION.SDK_INT >= 30) inst = pm.getInstallSourceInfo(ctx.getPackageName()).getInstallingPackageName();
+            else inst = pm.getInstallerPackageName(ctx.getPackageName());
+        } catch (Exception ignored) { }
+        if (inst == null) return null;
+        switch (inst) {
+            case "org.fdroid.fdroid": case "org.fdroid.basic": case "org.fdroid.fdroid.privileged": return "F-Droid";
+            case "com.looker.droidify": return "Droid-ify";
+            case "com.machiav3lli.fdroid": return "Neo Store";
+            case "dev.imranr.obtainium": case "dev.imranr.obtainium.fdroid": return "Obtainium";
+            default: return null;
+        }
+    }
+
     static JSONObject check() throws Exception {
+        String from = store(MuzApp.app);
+        if (from != null) {
+            JSONObject o = new JSONObject();
+            o.put("current", BuildInfo.VERSION);
+            o.put("managedBy", from);
+            return o;
+        }
         HttpURLConnection c = (HttpURLConnection) new URL(API).openConnection();
         c.setConnectTimeout(10000);
         c.setReadTimeout(15000);

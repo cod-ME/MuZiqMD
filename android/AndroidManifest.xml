@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.muziqmd" android:versionCode="1" android:versionName="1.0.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.muziqmd" android:versionCode="20700" android:versionName="2.7.0">
   <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34"/>
   <uses-permission android:name="android.permission.INTERNET"/>
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
@@ -11,10 +11,12 @@
   <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
   <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
-  <!-- only for the visualiser (Android's rule for reading a player's output); nothing is recorded -->
+  <!-- the visualiser (Android's rule for reading a player's output) and, if you turn it on, listening for
+       voices so the music goes down when someone talks to you; nothing is ever recorded -->
   <uses-permission android:name="android.permission.RECORD_AUDIO"/>
   <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
   <uses-permission android:name="android.permission.WAKE_LOCK"/>
   <application android:name=".MuzApp" android:label="MuZiqMD" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"
@@ -28,7 +30,7 @@
         <category android:name="android.intent.category.LAUNCHER"/>
       </intent-filter>
     </activity>
-    <service android:name=".PlayerService" android:exported="false" android:foregroundServiceType="mediaPlayback"/>
+    <service android:name=".PlayerService" android:exported="false" android:foregroundServiceType="mediaPlayback|microphone"/>
     <receiver android:name=".PlayerWidget" android:exported="true" android:label="Player">
       <intent-filter>
         <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
