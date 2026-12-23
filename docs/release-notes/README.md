@@ -2,6 +2,7 @@
 
 One page per release, newest first. The short version of each is in [CHANGELOG.md](../../CHANGELOG.md).
 
+- [MuZiqMD 3.0.1 — Browse plugins, fixed](v3.0.1.md)
 - [MuZiqMD 3.0.0 — Plugins](v3.0.0.md)
 - [MuZiqMD 2.8.0 — Covers on the widgets, updates at start](v2.8.0.md)
 - [MuZiqMD 2.7.1 — Playing on your other devices, fixed](v2.7.1.md)

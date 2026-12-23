@@ -340,10 +340,10 @@ def _plugin_row(ctx, mgr, p):
         for r in mgr.owned("action", p["id"]):
             if r.where == "tools":
                 acts.addWidget(button(r.title, None, r.icon if r.icon in icons.PATHS else None, ctx,
-                                      lambda r=r: mgr.call(r.owner, r.run)))
+                                      lambda *_, r=r: mgr.call(r.owner, r.run)))
         for r in mgr.owned("page", p["id"]):
             acts.addWidget(button("Open " + r.title, "ghost", None, ctx,
-                                  lambda r=r: ctx.go("plugin/" + r.key)))
+                                  lambda *_, r=r: ctx.go("plugin/" + r.key)))
     if p["errors"]:
         acts.addWidget(button("What went wrong", "ghost", "warning", ctx, lambda: errors_dialog(ctx, mgr, p["id"])))
     if m is not None and m["homepage"]:
@@ -664,9 +664,9 @@ def browse_dialog(ctx):
                 b = button("Installed", "ghost", None, ctx)
                 b.setEnabled(False)
             elif e["id"] in have:
-                b = button("Update", "primary", "update", ctx, lambda e=e: get(e))
+                b = button("Update", "primary", "update", ctx, lambda *_, e=e: get(e))
             else:
-                b = button("Install", "primary", "plus", ctx, lambda e=e: get(e))
+                b = button("Install", "primary", "plus", ctx, lambda *_, e=e: get(e))
             b.setEnabled(b.isEnabled() and e["fits"])
             row.addWidget(b, 0, Qt.AlignmentFlag.AlignTop)
             card.lay.addLayout(row)

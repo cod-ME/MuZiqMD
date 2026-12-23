@@ -1,0 +1,3 @@
+• Computers: Install and Update in Browse plugins work again, and so do plugins' buttons and song-menu entries.
+• Android: Browse plugins fits the screen again, upright and sideways.
+• No "Update all (0)" when nothing needs updating.

@@ -1,5 +1,10 @@
 # What's new in MuZiqMD
 
+## 3.0.1
+- Computers: Install and Update in Browse plugins did nothing; they now install from the catalogue. The same mistake also stopped plugins' own buttons in Settings → Plugins (Open and the plugin's tools) and plugins' entries in a song's menu from working when clicked.
+- Android: Browse plugins fits the screen again. Upright it was cut off on the right, and sideways it flashed and was gone once the list of plugins came in (a plugin with a long description made the window wider than the screen). Long descriptions now wrap, showing four lines at most.
+- Browse plugins no longer shows "Update all (0)" when nothing needs updating.
+
 ## 3.0.0
 - Plugins: add to MuZiqMD or change it, on computers and on Android. A plugin can bring a streaming service to search and play from, a look with its own colours, font and icons, pages of its own, actions in songs' menus, a way to sync playlists, and anything else: it can reach every part of the app. Settings → Plugins adds one from a .muzplugin file or from the plugin catalogue (with Install and Update), turns plugins on and off, and shows their settings. Before a plugin is installed, MuZiqMD shows what it says it does and uses, and warns that plugins can do anything MuZiqMD can: install only plugins you trust.
 - A plugin that goes wrong says so in Settings → Plugins (What went wrong has the details) and MuZiqMD carries on; one that was starting when MuZiqMD closed unexpectedly is turned off the next time. On computers, safe mode starts no plugins.

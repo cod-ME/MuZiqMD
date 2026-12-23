@@ -720,7 +720,7 @@ function browseDialog(refill) {
           b.disabled = false;
         } }, inst && !upd ? 'Installed' : upd ? 'Update' : 'Install');
       return h('div.set-row', icon('plugin'), h('div.stext', h('div.stitle', (e.name || e.id) + '  ' + (e.version || '')),
-        e.author ? h('div.ssub', 'by ' + e.author) : null, e.description ? h('div.ssub', e.description) : null,
+        e.author ? h('div.ssub', 'by ' + e.author) : null, e.description ? h('div.ssub.desc', { title: e.description }, e.description) : null,
         e.fits ? null : h('div.error.small', 'Needs MuZiqMD ' + e.app + ' or newer')), b);
     }) : [h('p.muted', 'No plugins for the phone in this catalogue yet.')]));
     const ups = here.filter(e => e.fits && e.id in mine && versionNewer(e.version, mine[e.id]));

@@ -423,7 +423,8 @@ class PluginManager:
         return url
 
     def actions(self, where, songs=None):
-        """[(title, icon, fn)] of plugins' actions for a place (fn takes nothing: songs are bound)."""
+        """[(title, icon, fn)] of plugins' actions for a place (fn takes nothing: songs are bound). (fn also
+        takes whatever a button or menu item passes when it's clicked, and ignores it.)"""
         out = []
         for r in list(self.reg["action"].values()):
             if r.where != where:
@@ -431,9 +432,9 @@ class PluginManager:
             if where == "song" and r.when is not None and not self.call(r.owner, r.when, list(songs or [])):
                 continue
             if where == "song":
-                out.append((r.title, r.icon, lambda r=r: self.call(r.owner, r.run, list(songs or []))))
+                out.append((r.title, r.icon, lambda *_, r=r: self.call(r.owner, r.run, list(songs or []))))
             else:
-                out.append((r.title, r.icon, lambda r=r: self.call(r.owner, r.run)))
+                out.append((r.title, r.icon, lambda *_, r=r: self.call(r.owner, r.run)))
         return out
 
     def owned(self, kind, pid):
