@@ -27,6 +27,7 @@ import av
 import numpy as np
 from PySide6.QtCore import QObject, Qt, QThread, QTimer, Signal, Slot
 
+from ..core import sources
 from ..core.settings import EQ_FREQS
 
 BLOCK = 4096          # frames per mix block (~85 ms: fewer, bigger steps in Python)
@@ -51,7 +52,7 @@ class Deck:
         self.id = spec["id"]
         self.rate = rate
         self.speed = float(spec.get("speed") or 1.0)
-        src = spec["src"]
+        src = sources.resolve(spec["src"])     # a plugin's song: ask the plugin where it is
         remote = src.startswith(("http://", "https://"))
         opts = {"reconnect": "1", "reconnect_streamed": "1", "reconnect_delay_max": "5"} if remote else {}
         self.container = av.open(src, options=opts, timeout=(15, 30) if remote else None)

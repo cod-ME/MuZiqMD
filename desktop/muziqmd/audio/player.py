@@ -63,6 +63,7 @@ class Player(QObject):
     output_changed = Signal()         # now playing on another device (or back here)
     guest_changed = Signal()          # another device started / stopped playing through this one
     wave_in = Signal(str)             # the device we play for sent the waveform of its song (song key)
+    listened = Signal(object, float, bool)   # a listen finished: song, seconds heard, played to the end
 
     def __init__(self, engine, library, state, settings, cfg):
         super().__init__()
@@ -740,6 +741,7 @@ class Player(QObject):
             self.state.log_listen(s, secs, natural)
         except Exception:  # noqa: BLE001
             pass
+        self.listened.emit(s, float(secs or 0), bool(natural))
         if s.podcast or s.book:
             # where it stopped (the engine already reports the next song's position)
             self._save_position(s, s.dur if natural else (pos if pos >= 0 else self.position), final=True)

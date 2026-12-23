@@ -259,8 +259,9 @@ def tidy_after_update():
             pass
 
 
-def install(package):
-    """Put `package` in place. -> True when MuZiqMD should now close (it starts again by itself)."""
+def install(package, restart=True):
+    """Put `package` in place. -> True when MuZiqMD should now close (it starts again by itself, unless
+    restart=False: an automatic update put in place as MuZiqMD closes, used the next time it starts)."""
     global restart_with
     root = app_root()
     if not root:
@@ -285,7 +286,7 @@ def install(package):
             f.write("tidy up at the next start\n")
         _swap_in(new, root)
         shutil.rmtree(work, ignore_errors=True)
-        restart_with = [os.path.join(root, "MuZiqMD.exe"), "--after-update", str(pid)]
+        restart_with = [os.path.join(root, "MuZiqMD.exe"), "--after-update", str(pid)] if restart else None
         return True
     work = tempfile.mkdtemp(prefix="muziqmd-update-")
     with tarfile.open(package) as t:
@@ -300,9 +301,9 @@ def install(package):
     venv = os.path.isdir(os.path.join(os.path.dirname(root), "venv"))
     log = os.path.join(work, "install.log")
     launcher = os.path.join(os.path.expanduser("~"), ".local", "bin", "muziqmd")
+    again = "(nohup '{launcher}' >/dev/null 2>&1 &)" if restart else "true"
     script = ("while kill -0 {pid} 2>/dev/null; do sleep 0.4; done; "
-              "sh ./install.sh {venv} </dev/null >'{log}' 2>&1 && "
-              "(nohup '{launcher}' >/dev/null 2>&1 &) ; cd / ; rm -rf '{work}'").format(
+              "sh ./install.sh {venv} </dev/null >'{log}' 2>&1 && " + again + " ; cd / ; rm -rf '{work}'").format(
         pid=pid, venv="--venv" if venv else "", log=log, launcher=launcher, work=work)
     subprocess.Popen(["sh", "-c", script], cwd=src, start_new_session=True, close_fds=True,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

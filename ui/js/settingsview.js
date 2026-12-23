@@ -66,7 +66,7 @@ export function settingsView(anchor = '') {
   const toggle = (label, key, note, onChange, dflt = false) => h('label.switch-row',
     h('span', h('span', label), note ? h('span.small.muted.block', note) : null),
     h('input.switch', { type: 'checkbox', checked: S[key] === undefined ? dflt : !!S[key], onchange: async e => { await ctx.saveSettings({ [key]: e.target.checked }); onChange && onChange(e.target.checked); } }));
-  const SECTIONS = [['library', 'Library'], ['look', 'Look'], ['playback', 'Playback'], ['shuffle', 'Shuffle'], ['online', 'Online'], ['sync', 'Sync'], ['money', 'Money saved'], ['about', 'About']];
+  const SECTIONS = [['library', 'Library'], ['look', 'Look'], ['playback', 'Playback'], ['shuffle', 'Shuffle'], ['online', 'Online'], ['sync', 'Sync'], ['plugins', 'Plugins'], ['money', 'Money saved'], ['about', 'About']];
   // One part of the settings at a time, picked with the row of tabs (it used to be one long page);
   // the part you were on last opens next time.
   const known = id => SECTIONS.some(([k]) => k === id);
@@ -148,8 +148,8 @@ export function settingsView(anchor = '') {
       custom.addEventListener('change', async () => { await ctx.saveSettings({ customAccent: custom.value, accent: 'custom' }); draw(); });
       page.append(section('look', 'Appearance',
         h('div.themes', Object.entries(THEMES).map(([k, t]) => h('button.theme-card' + (theme === k ? '.on' : ''), {
-          type: 'button', 'aria-pressed': String(theme === k), style: { '--tb': t.bg, '--tf': k === 'light' ? '#1c1624' : '#f3f0f7' },
-          onclick: async () => { await ctx.saveSettings({ theme: k }); applyTheme(S); draw(); },
+          type: 'button', 'aria-pressed': String(theme === k), style: { '--tb': t.bg, '--tf': k === 'light' || t.light ? '#1c1624' : '#f3f0f7' },
+          onclick: async () => { await ctx.saveSettings(t.accent ? { theme: k, accent: 'custom', customAccent: t.accent } : { theme: k }); applyTheme(S); draw(); },
         }, h('span.theme-swatch', logoImg(accent, { tile: t.bg })), h('span', t.label)))),
         h('h3.sub-title', 'Accent colour'),
         h('div.swatches',
@@ -297,6 +297,11 @@ export function settingsView(anchor = '') {
             value: S.price != null ? S.price : (tbl[S.service] ? tbl[S.service][1] : 10), onchange: e => ctx.saveSettings({ price: parseFloat(e.target.value) || 0 }) })))));
     }
 
+    if (tab === 'plugins') {
+      const { pluginsSection } = await import('./plugins.js');
+      page.append(section('plugins', 'Plugins', ...pluginsSection(draw)));
+    }
+
     if (tab === 'about') {
       // ---- About
       const accent = accentColor(S);
@@ -308,6 +313,7 @@ export function settingsView(anchor = '') {
             h('button.btn.ghost.small.cl-btn', { type: 'button', onclick: () => import('./changelog.js').then(m => m.showChangelog()) }, icon('info'), h('span', 'View change log')),
             h('button.btn.ghost.small.cl-btn', { type: 'button', onclick: () => import('./crashes.js').then(m => m.showCrashReports()) }, icon('warning'), h('span', 'Crash reports'))))),
         android ? toggle('Check for updates when MuZiqMD starts', 'updateCheck', 'Says something only when there’s a new version (not when F-Droid brings the updates)', null, true) : null,
+        android ? toggle('Update by itself', 'autoUpdate', 'New versions download in the background and install when nothing is playing and MuZiqMD is closed. The first time, Android asks you once (a notification). Plugins from the catalogue update too. Not when F-Droid brings the updates.', null, false) : null,
         h('dl.details',
           h('dt', 'Licence'), h('dd', 'Free software: GNU GPL, version 3 or later'),
           h('dt', 'Platform'), h('dd', { android: 'Android', linux: 'Linux', windows: 'Windows', browser: 'Browser' }[info.platform] || info.platform),

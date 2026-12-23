@@ -148,7 +148,8 @@ class RemoteEngine(QObject):
         self.cmds.put(("marks", marks))
 
     def _url(self, spec):
-        src = spec["src"]
+        from ..core import sources
+        src = sources.resolve(spec["src"])     # a plugin's song: ask the plugin where it is
         if src.startswith(("http://", "https://")):
             return src, mime_for(src.split("?")[0])
         tok = self.link.publish(path=src)

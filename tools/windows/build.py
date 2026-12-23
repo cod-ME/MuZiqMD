@@ -331,7 +331,7 @@ Getting started
 Keep everything in this folder together: the Lib and DLLs folders and the
 .dll files next to MuZiqMD.exe are the bundled Python and Qt, so nothing
 else needs to be installed. MuZiqMD runs as one program, MuZiqMD.exe (it is
-Python itself under MuZiqMD's name, with the app in Lib\site-packages).
+Python itself under MuZiqMD's name, with the app in Lib\\site-packages).
 
 Your settings, history and playlists are stored in %APPDATA%\\MuZiqMD, and
 downloaded podcast episodes in %LOCALAPPDATA%\\MuZiqMD.

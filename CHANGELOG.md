@@ -1,5 +1,13 @@
 # What's new in MuZiqMD
 
+## 3.0.0
+- Plugins: add to MuZiqMD or change it, on computers and on Android. A plugin can bring a streaming service to search and play from, a look with its own colours, font and icons, pages of its own, actions in songs' menus, a way to sync playlists, and anything else: it can reach every part of the app. Settings → Plugins adds one from a .muzplugin file or from the plugin catalogue (with Install and Update), turns plugins on and off, and shows their settings. Before a plugin is installed, MuZiqMD shows what it says it does and uses, and warns that plugins can do anything MuZiqMD can: install only plugins you trust.
+- A plugin that goes wrong says so in Settings → Plugins (What went wrong has the details) and MuZiqMD carries on; one that was starting when MuZiqMD closed unexpectedly is turned off the next time. On computers, safe mode starts no plugins.
+- Hello, a test plugin, shows each kind of thing a plugin can add: a page, a song-menu action, settings, a look (Hello Mint) and three test tones to play. The plugin guide (docs/plugins.md) is for people writing plugins: Python on computers, JavaScript on Android, looks in a few lines of JSON.
+- Update by itself (Settings → About, off unless you turn it on): new versions download in the background. On a computer the new version goes in when you close MuZiqMD (or at once with Restart now); on Android it's installed when nothing is playing and MuZiqMD is out of sight, and Android asks you once the first time. Plugins from the catalogue update too. Not when F-Droid brings the updates.
+- Songs from plugins get lyrics from the lyrics websites, like your own songs.
+- Fixed: after changing the look, playing or pausing could log errors from parts of the window that had been rebuilt (the full-screen lyrics' play button, the player bar's like button).
+
 ## 2.8.0
 - Updates: when MuZiqMD starts and there's a newer version, it says so and offers to update (Update downloads and installs it; Not now asks again next time). Otherwise it says nothing. Turn it off in Settings → About. On Android it doesn't ask when F-Droid installed MuZiqMD: F-Droid brings the updates.
 - Android: the song's cover is now the background of both home-screen widgets, softened and darkened a little so the title and the buttons stay easy to read.

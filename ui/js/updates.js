@@ -9,11 +9,21 @@ import { h, icon, dialog, closeDialog, toast } from './ui.js';
 // Each time the app starts (unless it's turned off in Settings → About): ask GitHub quietly, and only when
 // there's a newer MuZiqMD say so and offer to update. Nothing at all otherwise: up to date, offline, no
 // Android app in that release, or F-Droid (or a store using its repositories) brings the updates.
+//
+// With automatic updates on (off unless you turn it on), the new version downloads in the background
+// instead and goes in when nothing is playing and MuZiqMD is out of sight; Android asks once (a
+// notification) the first time, and then it happens by itself.
 export async function checkAtStart() {
-  if (!api.isAndroid || ctx.settings.updateCheck === false) return;
+  const auto = !!ctx.settings.autoUpdate;
+  if (!api.isAndroid || (ctx.settings.updateCheck === false && !auto)) return;
   let info;
   try { info = await api.get('/api/update/check'); } catch (e) { return; }
   if (!info || info.managedBy || !info.newer || !info.asset) return;
+  if (auto) {
+    const r = await api.post('/api/update/auto', info).catch(() => null);
+    if (r && r.started) toast(`MuZiqMD ${info.latest} is downloading. It installs by itself when you’re not using MuZiqMD.`, { ms: 6000 });
+    if (r && (r.started || r.busy)) return;
+  }
   // not over another window (what's new after an update, a crash notice): once that's closed
   while (document.querySelector('.scrim')) await new Promise(r => setTimeout(r, 1500));
   const later = h('button.btn.ghost', { type: 'button', onclick: closeDialog }, 'Not now');

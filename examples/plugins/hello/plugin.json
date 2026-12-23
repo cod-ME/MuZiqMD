@@ -1,0 +1,28 @@
+{
+  "id": "app.muziqmd.hello",
+  "name": "Hello",
+  "version": "1.0.0",
+  "api": 1,
+  "app": "3.0.0",
+  "description": "A test plugin: a page, a song menu action, a setting, a look and three test tones to play. It shows that plugins work; it doesn't do anything useful.",
+  "author": "CodME",
+  "license": "GPL-3.0-or-later",
+  "homepage": "https://github.com/cod-ME/MuZiqMD/blob/main/docs/plugins.md",
+  "icon": "icon.svg",
+  "desktop": "desktop/main.py",
+  "android": "android/main.js",
+  "tui": true,
+  "uses": ["playback", "interface", "notifications"],
+  "settings": [
+    {"key": "greeting", "type": "text", "label": "Greeting", "default": "Hello",
+     "help": "What “Say hello” says before the song's name."},
+    {"key": "announce", "type": "toggle", "label": "Say hello to each new song", "default": false},
+    {"key": "style", "type": "choice", "label": "How to say it", "default": "plain",
+     "options": [["plain", "Plain"], ["loud", "LOUD"], ["quiet", "quietly…"]]}
+  ],
+  "themes": [
+    {"id": "mint", "label": "Hello Mint", "light": false, "accent": "#3fe0b0",
+     "colors": {"bg": "#0f1a18", "bg2": "#12201d", "surface": "#182a26", "surface2": "#1f3631",
+                "line": "#284540", "text": "#e6f6f1", "muted": "#9ec4ba", "faint": "#6b9389"}}
+  ]
+}

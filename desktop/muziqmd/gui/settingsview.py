@@ -18,7 +18,7 @@ from .widgets import Card, ElidedLabel, FlowLayout, IconButton, Line, ScrollPage
 from .metrics import px
 
 SECTIONS = [("library", "Library"), ("look", "Look"), ("playback", "Playback"), ("shuffle", "Shuffle"),
-            ("online", "Online"), ("sync", "Sync"), ("money", "Money saved"), ("about", "About")]
+            ("online", "Online"), ("sync", "Sync"), ("plugins", "Plugins"), ("money", "Money saved"), ("about", "About")]
 
 
 def switch(text, checked, on):
@@ -682,6 +682,10 @@ class SettingsPage(ScrollPage):
         row.addStretch(1)
         lay.addLayout(row)
 
+    def _sec_plugins(self):
+        from ..plugins.gui import plugins_section
+        plugins_section(self.ctx, self.section("plugins", "Plugins"))
+
     def _sec_about(self):
         ctx = self.ctx
         # ---- about ----
@@ -718,6 +722,12 @@ class SettingsPage(ScrollPage):
         lay.addWidget(switch("Check for updates when MuZiqMD starts (says something only when there’s a new version)",
                              ctx.settings.get("updateCheck", True) is not False,
                              lambda v: ctx.settings.save(updateCheck=bool(v))))
+        lay.addWidget(switch("Update by itself: download new versions in the background and install them when MuZiqMD "
+                             "closes (used from the next start). Plugins from the catalogue update too.",
+                             bool(ctx.settings.get("autoUpdate")), lambda v: ctx.settings.save(autoUpdate=bool(v))))
+        if not upd.can_install():
+            lay.addWidget(label("This copy of MuZiqMD can’t replace itself (a package manager installed it, or it runs "
+                                "from the source), so it tells you about new versions instead.", faint=True, wrap=True))
         lay.addWidget(label("A local music player: your files, your history, synced between your own devices.",
                             muted=True, wrap=True))
         grid = QGridLayout()
@@ -839,6 +849,9 @@ class SettingsPage(ScrollPage):
         self.ctx.L.rehydrate()
 
     def set_look(self, **kw):
+        acc = THEMES.get(kw.get("theme"), {}).get("accent")
+        if acc:     # a plugin's look that comes with its own accent colour
+            kw.update(accent="custom", customAccent=acc)
         self.ctx.settings.save(**kw)
         self.ctx.win.retheme("settings/look")
 

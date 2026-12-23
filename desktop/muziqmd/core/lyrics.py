@@ -340,10 +340,13 @@ def set_picked(settings, song, src):
 
 
 def get_lyrics(cfg, song, settings, force=False, only=None):
-    if song.remote:
+    from_plugin = str(song.key or "").startswith("plugin|")     # a plugin's song: looked up online only
+    if song.remote and not from_plugin:
         return None
     off = settings.get("lyricsOff") or []
     order = [only] if only else [p for p in full_order(settings) if p not in off]
+    if from_plugin:
+        order = [p for p in order if p not in LOCAL]
     pick = None if only else picked(settings, song)
     if pick:
         # the source you chose for this song first (even one you've switched off), then the usual order

@@ -952,6 +952,22 @@ class TUI:
             pass
         self.P.track_changed.connect(self.poke)
         self.P.state_changed.connect(self.poke)
+        # plugins that say they work here ("tui": true in their plugin.json); no windows of course
+        self.plugins = None
+        if os.environ.get("MUZIQMD_NO_PLUGINS") != "1":
+            try:
+                from . import VERSION
+                from .plugins.host import QtHost
+                from .plugins.manager import PluginManager
+                host = QtHost(self.core, self.P, say=lambda t: (self.flash(t, 4.0), self.poke()))
+                self.plugins = PluginManager(self.core, VERSION, "tui", host=host, player=self.P)
+                host.attach(self.plugins)
+                self.plugins.load_all()
+                if self.plugins.notice:
+                    self.flash(self.plugins.notice, 8.0)
+                QTimer.singleShot(0, lambda: self.plugins.emit("ready"))
+            except Exception as e:  # noqa: BLE001
+                self.flash("Plugins couldn't start: %s" % e, 6.0)
         self.screens = [QueueScreen(self), BrowseScreen(self), SearchScreen(self), LibraryScreen(self),
                         PlaylistsScreen(self), LyricsScreen(self), TagScreen(self), VizScreen(self), DJScreen(self),
                         KeysScreen(self)]
@@ -975,6 +991,11 @@ class TUI:
         self.P.track_changed.connect(self._pace)
         self._pace()
         app.exec()
+        try:
+            if self.plugins:
+                self.plugins.unload_all()
+        except Exception:  # noqa: BLE001
+            pass
         try:
             self.P._persist_now()
         except Exception:  # noqa: BLE001

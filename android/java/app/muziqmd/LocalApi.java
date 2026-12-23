@@ -72,7 +72,14 @@ final class LocalApi {
         String p = u.getPath() == null ? "/" : u.getPath();
         try {
             if (p.startsWith("/ui/")) return asset("ui/" + p.substring(4));
+            if (p.startsWith("/plugins/")) return Plugins.serve(act, p);     // an installed plugin's files
             switch (p) {
+                case "/api/plugins": return json(Plugins.list(act).toString());
+                case "/api/plugins/picked": {
+                    JSONObject pk = Plugins.picked;
+                    return json(pk == null ? "{\"waiting\":true}" : pk.toString());
+                }
+                case "/api/plugins/data": return json(Plugins.dataGet(act, u.getQueryParameter("id")));
                 case "/api/info": return json(info().toString());
                 case "/api/ls": return json(ls(u.getQueryParameter("path")).toString());
                 case "/api/scan": return json(scan(u.getQueryParameter("root")).toString());
@@ -213,6 +220,31 @@ final class LocalApi {
             case "/api/events/append": return app.events.append(new JSONObject(body)).toString();
             case "/api/events/import": return "{\"imported\":" + app.events.importEvents(new JSONArray(body)) + "}";
             case "/api/net": return Util.net(new JSONObject(body)).toString();
+            // ---- plugins (ui/js/plugins.js) ----
+            case "/api/plugins/pick": {
+                Plugins.picked = null;
+                act.runOnUiThread(new Runnable() { @Override public void run() { ((MainActivity) act).pickPlugin(); } });
+                return "{\"ok\":true}";
+            }
+            case "/api/plugins/preview": {
+                try { return Plugins.preview(Plugins.inboxFile(act, new JSONObject(body).optString("file"))).toString(); }
+                catch (Plugins.PluginError e) { throw new HttpError(422, e.getMessage()); }
+            }
+            case "/api/plugins/install": {
+                try { return Plugins.install(act, Plugins.inboxFile(act, new JSONObject(body).optString("file"))).toString(); }
+                catch (Plugins.PluginError e) { throw new HttpError(422, e.getMessage()); }
+            }
+            case "/api/plugins/remove": {
+                JSONObject o = new JSONObject(body);
+                Plugins.remove(act, o.optString("id"), o.optBoolean("keepData", false));
+                return "{\"ok\":true}";
+            }
+            case "/api/plugins/download": {
+                JSONObject o = new JSONObject(body);
+                try { return Plugins.download(act, o.optString("url"), o.optString("sha256")).toString(); }
+                catch (Plugins.PluginError e) { throw new HttpError(422, e.getMessage()); }
+            }
+            case "/api/plugins/data": Plugins.dataSet(act, u.getQueryParameter("id"), body); return "{\"ok\":true}";
             case "/api/device": {
                 String name = new JSONObject(body).optString("name", "").trim();
                 if (name.length() > 0) {
@@ -315,6 +347,7 @@ final class LocalApi {
             case "/api/sync/server": return Link.the.configure(new JSONObject(body)).toString();
             case "/api/link/poke": Link.the.poke(); return "{\"ok\":true}";
             case "/api/update/download": Updater.download(app, new JSONObject(body)); return "{\"ok\":true}";
+            case "/api/update/auto": return Updater.auto(app, new JSONObject(body)).toString();
             case "/api/update/install": {
                 try { return Updater.install(app).toString(); } catch (Exception e) { throw new HttpError(500, e.getMessage()); }
             }

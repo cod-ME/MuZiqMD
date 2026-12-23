@@ -94,7 +94,34 @@ PATHS = {
     'book': '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/><path d="M8.5 7.5h7"/>',
     'headphones': '<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="5" height="7" rx="2"/><rect x="16" y="14" width="5" height="7" rx="2"/>',
     'browse': '<rect x="4" y="4" width="7" height="7" rx="1.5"/><circle cx="16.5" cy="7.5" r="3.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><path d="M13 13h7v7h-7z"/>',
+    'plugin': '<path d="M9 4.5a2 2 0 1 1 4 0V6h3.5a1.5 1.5 0 0 1 1.5 1.5V11h-1.5a2 2 0 1 0 0 4H18v3.5a1.5 1.5 0 0 1-1.5 1.5H13v-1.5a2 2 0 1 0-4 0V20H5.5A1.5 1.5 0 0 1 4 18.5V15h1.5a2 2 0 1 0 0-4H4V7.5A1.5 1.5 0 0 1 5.5 6H9z"/>',
+    'cloud': '<path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 9.5a4.25 4.25 0 0 1-.5 8.5z"/>',
 }
+# icons plugins add or replace (an icon pack): name -> what was there before (None: nothing)
+_REPLACED = {}
+
+
+def set_icon(name, body):
+    """Add an icon, or replace one of MuZiqMD's (a plugin's icon pack). body: the inside of a 24×24 SVG
+    drawn with strokes in currentColor, like the icons above, or a whole <svg> (its inside is taken)."""
+    import re
+    m = re.search(r"<svg[^>]*>(.*)</svg>", body or "", re.S)
+    if m:
+        body = m.group(1)
+    if name not in _REPLACED:
+        _REPLACED[name] = PATHS.get(name)
+    PATHS[name] = body
+    _cache.clear()
+
+
+def reset_icon(name):
+    if name in _REPLACED:
+        old = _REPLACED.pop(name)
+        if old is None:
+            PATHS.pop(name, None)
+        else:
+            PATHS[name] = old
+        _cache.clear()
 
 
 _cache = {}

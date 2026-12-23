@@ -85,11 +85,12 @@ export function songMenu(song, anchor, extra = []) {
     '-',
     { label: 'Go to artist', icon: 'person', onClick: () => ctx.go('#/g/artist/' + encodeURIComponent(song.artists[0] || song.artist)) },
     { label: 'Go to album', icon: 'disc', onClick: () => ctx.go('#/album/' + encodeURIComponent(song.albumKey)) },
-    { label: 'Show in folder', icon: 'folder', onClick: () => ctx.go('#/folders/' + encodeURIComponent(song.p.slice(0, song.p.length - song.file.length - 1))) },
+    song.plugin ? null : { label: 'Show in folder', icon: 'folder', onClick: () => ctx.go('#/folders/' + encodeURIComponent(song.p.slice(0, song.p.length - song.file.length - 1))) },
     { label: 'Song details', icon: 'info', onClick: () => detailsDialog(song) },
     song.remote ? null : { label: 'Edit info…', icon: 'edit', onClick: () => editSongs([song]) },
     song.remote || song.podcast ? null : { label: 'Lyrics from…', icon: 'lyrics', onClick: () => lyricsSourceMenu(song, anchor) },
     song.podcast ? null : { label: 'Start SmartDJ from here', icon: 'dj', onClick: () => startStation('like ' + song.title, [song], { startWithSeed: true }) },
+    ...(ctx.plugins ? ctx.plugins.actions('song', [song]) : []),     // what plugins add
     ...extra,
   ], anchor);
 }

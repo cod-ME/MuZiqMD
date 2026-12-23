@@ -24,6 +24,9 @@
 <p><b>Automatic volume</b></p>
 <p>The music goes down while other apps make sound and, if you turn it on, when someone talks to you. For that MuZiqMD listens to the microphone while music plays; it only measures how loud voices are, and nothing is recorded or sent anywhere. You set how loud a voice has to be with a slider that shows the level live. Listening all the time uses more battery.</p>
 
+<p><b>Plugins</b></p>
+<p>Plugins add to MuZiqMD or change it: a streaming service, a look, a page of their own, an action in songs' menus. Settings, Plugins adds one from a file or from the plugin catalogue on GitHub, after showing what it says it does and uses. Plugins can do anything MuZiqMD can, so install only plugins you trust. None are installed unless you add them.</p>
+
 <p><b>Online, if you want it</b></p>
 <p>MuZiqMD can look up what your files are missing: album covers (Apple's iTunes catalogue and Deezer), lyrics (LRCLIB and AZLyrics, or Musixmatch with your own key), moods (MusicBrainz, or Last.fm with your own key) and related artists for SmartDJ (Deezer). Each of these has its own switch in Settings, Online. Podcast search uses Apple's podcast directory. With the lookups off, MuZiqMD goes online only for the podcasts you subscribe to and to talk to your own devices.</p>
 
@@ -32,7 +35,7 @@
 <li>Music and audio, or all files: to find your music in the folders you choose</li>
 <li>Microphone: for the visualiser (Android's rule for reading the app's own sound), and to hear voices if you turn that on</li>
 <li>Network: online lookups, podcasts, syncing and casting on your local network</li>
-<li>Install apps: only for copies from GitHub, which can update themselves when you ask; a copy from F-Droid is updated by F-Droid</li>
+<li>Install apps: only for copies from GitHub, which can update themselves when you ask (or by themselves, if you turn that on); a copy from F-Droid is updated by F-Droid</li>
 </ul>
 
 <p>MuZiqMD is free software under the GNU GPL, version 3 or later. The desktop app for Linux and Windows is in the same repository.</p>

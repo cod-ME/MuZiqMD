@@ -21,6 +21,7 @@ import { djView } from './smartdj.js';
 import { podcastsView, podcastView, remoteByUrl } from './podcasts.js';
 import { runAutoFetch } from './autofetch.js';
 import { editSongs } from './editor.js';
+import { startPlugins, pluginNav, pluginPageView, sourceView, crumbFor } from './plugins.js';
 
 const $ = id => document.getElementById(id);
 let currentView = null;
@@ -36,13 +37,25 @@ export const SECTIONS = {
 export const DEFAULT_ORDER = Object.keys(SECTIONS);
 const BROWSE_KEYS = ['artists', 'albums', 'genres', 'moods', 'years'];
 export function navOrder() {
+  syncPluginNav();
   const order = (ctx.settings.navOrder || []).filter(k => SECTIONS[k]);
   DEFAULT_ORDER.forEach((k, i) => {      // sections added in a newer version slot in after their neighbour
     if (order.includes(k)) return;
     const prev = DEFAULT_ORDER.slice(0, i).reverse().find(x => order.includes(x));
     order.splice(prev ? order.indexOf(prev) + 1 : 0, 0, k);
   });
+  for (const k of Object.keys(SECTIONS)) if (!order.includes(k)) order.push(k);   // plugins' pages: at the end
   return order;
+}
+// plugins' pages and sources (js/plugins.js), in the sidebar and the tabs while their plugin is on
+function syncPluginNav() {
+  const mine = pluginNav();
+  for (const k of Object.keys(SECTIONS)) if (/^(plugin|source):/.test(k) && !mine[k]) delete SECTIONS[k];
+  Object.assign(SECTIONS, mine);
+  if (typeof TAB_ITEMS !== 'undefined') {
+    for (const k of Object.keys(TAB_ITEMS)) if (/^(plugin|source):/.test(k) && !mine[k]) delete TAB_ITEMS[k];
+    Object.assign(TAB_ITEMS, mine);
+  }
 }
 const visibleOrder = () => navOrder().filter(k => !(ctx.settings.navHidden || []).includes(k));
 
@@ -168,6 +181,8 @@ function buildPage(hash) {
     case 'podcast': return podcastView(arg);
     case 'books': return booksView();
     case 'book': return bookView(dec(arg));
+    case 'p': return pluginPageView(dec(arg));                // a plugin's page
+    case 'ps': return sourceView(dec(arg), songList);         // songs from a plugin's source
     default:
       return songList({
         key: 'songs', title: 'Songs', label: 'your library', songs: () => ctx.lib.songs,
@@ -241,6 +256,7 @@ function mainHead(kind, arg) {
   if (kind === 'browse') crumb = 'Browse · ' + ({ artist: 'Artists', album: 'Albums', genre: 'Genres', mood: 'Moods', year: 'Years' }[arg] || arg);
   if (kind === 'g') { const [f, ...v] = arg.split('/'); try { crumb = f[0].toUpperCase() + f.slice(1) + ' · ' + decodeURIComponent(v.join('/')); } catch (e) { crumb = f; } }
   if (kind === 'album') { const s = ctx.lib.songs.find(x => x.albumKey === decodeURIComponent(arg)); crumb = 'Album · ' + (s ? s.album : ''); }
+  if (kind === 'p' || kind === 'ps') { try { crumb = crumbFor(kind, decodeURIComponent(arg)); } catch (e) { crumb = 'Plugin'; } }
   const back = btn('arrowLeft', 'Back', () => goBack(), 'hb');
   back.disabled = navStack.length < 2;
   const fwd = btn('arrowRight', 'Forward', () => goForward(), 'hb');
@@ -384,6 +400,7 @@ const TAB_ITEMS = {
   books: SECTIONS.books, favs: SECTIONS.favs, playlists: SECTIONS.playlists, folders: SECTIONS.folders, stats: SECTIONS.stats,
 };
 function tabOrder() {
+  syncPluginNav();
   const fromSide = [];
   for (const k of visibleOrder()) { const key = BROWSE_KEYS.includes(k) ? 'browse' : k; if (TAB_ITEMS[key] && !fromSide.includes(key)) fromSide.push(key); }
   const saved = (ctx.settings.tabOrder || []).filter(k => TAB_ITEMS[k]);
@@ -428,6 +445,7 @@ function renderTabs() {
   markNav(location.hash || '#/now');
 }
 export { arrangeTabs };
+ctx.renderNav = () => { renderSide(); renderTabs(); };
 
 ctx.setStatus = (t, b) => setStatus(t, b);
 function setStatus(text, busy = false) {
@@ -586,6 +604,8 @@ async function start() {
   import('./analysis.js').then(m => m.loadAnalysis()).catch(() => {});
   if (api.isAndroid && (ctx.settings.autoDuck || ctx.settings.duckVoice)) sendDuck();
 
+  // plugins: their looks, pages, sources and menus (none of them can stop MuZiqMD from starting)
+  try { await startPlugins(); } catch (e) { console.error('plugins', e); }
   renderSide(); renderTabs();
   const layoutOpts = () => setLayoutOptions({ fillAt: Math.max(0.6, Math.min(1, (+ctx.settings.fillAt || 85) / 100)), lyrics: ctx.settings.lyricsPanel !== false });
   layoutOpts();

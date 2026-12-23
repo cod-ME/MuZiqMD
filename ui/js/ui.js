@@ -118,6 +118,8 @@ const P = {
   rewind: '<path d="M11 6 5 12l6 6M19 6l-6 6 6 6"/>',
   forward: '<path d="m13 6 6 6-6 6M5 6l6 6-6 6"/>',
   browse: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><circle cx="16.5" cy="7.5" r="3.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><path d="M13 13h7v7h-7z"/>',
+  plugin: '<path d="M9 4.5a2 2 0 1 1 4 0V6h3.5a1.5 1.5 0 0 1 1.5 1.5V11h-1.5a2 2 0 1 0 0 4H18v3.5a1.5 1.5 0 0 1-1.5 1.5H13v-1.5a2 2 0 1 0-4 0V20H5.5A1.5 1.5 0 0 1 4 18.5V15h1.5a2 2 0 1 0 0-4H4V7.5A1.5 1.5 0 0 1 5.5 6H9z"/>',
+  cloud: '<path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 9.5a4.25 4.25 0 0 1-.5 8.5z"/>',
   chevronRight: '<path d="m9.5 5 7 7-7 7"/>',
   chevronLeft: '<path d="m14.5 5-7 7 7 7"/>',
   chevronUp: '<path d="m5 14.5 7-7 7 7"/>',
@@ -139,6 +141,23 @@ const P = {
 // Each icon is parsed once and then copied: making them from markup every time was a good part of
 // the time a page change took on a phone.
 const ICONS = new Map();
+// icons plugins add or replace (an icon pack): name -> what was there before (undefined: nothing)
+const REPLACED = new Map();
+export function setIcon(name, body) {
+  const m = /<svg[^>]*>([\s\S]*)<\/svg>/i.exec(body || '');
+  if (m) body = m[1];
+  if (!REPLACED.has(name)) REPLACED.set(name, P[name]);
+  P[name] = body;
+  ICONS.delete(name);
+}
+export function resetIcon(name) {
+  if (!REPLACED.has(name)) return;
+  const old = REPLACED.get(name);
+  REPLACED.delete(name);
+  if (old === undefined) delete P[name]; else P[name] = old;
+  ICONS.delete(name);
+}
+export const hasIcon = name => !!P[name];
 export function icon(name, cls = '') {
   let tpl = ICONS.get(name);
   if (!tpl) {
@@ -214,6 +233,8 @@ export class VList {
     this.items = items;
     for (const el of this.rows.values()) el.remove();
     this.rows.clear();
+    // an "empty" message from before (the list had nothing): gone now that it may have something
+    for (const el of [...this.sizer.children]) if (!el.classList.contains('vrow')) el.remove();
     this.sizer.style.height = (items.length * this.rowH) + 'px';
     if (!keepScroll) this.sc.scrollTop = 0;
     this.update();

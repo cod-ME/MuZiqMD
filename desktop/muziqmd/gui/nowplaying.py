@@ -177,7 +177,7 @@ class LyricsLoader:
         if song is None:
             self.on_result(None, "Nothing playing.")
             return
-        if song.remote:
+        if song.remote and not str(song.key or "").startswith("plugin|"):     # (a plugin's songs: online lyrics)
             self.on_result(None, "No lyrics for podcast episodes.")
             return
         if not force and song.key in _lyrics_mem:
@@ -330,7 +330,7 @@ class NowPlayingPage(QWidget):
         self.lyr = None
         P.track_changed.connect(self.update_track)
         P.queue_changed.connect(self.update_queue)
-        ctx.state.on(lambda kind: kind in ("fav", "rate") and ctx.in_gui(self.update_marks))
+        ctx.on_state(self, lambda kind: kind in ("fav", "rate") and ctx.in_gui(self.update_marks))
         self.update_track()
         self.update_queue()
 
@@ -566,9 +566,13 @@ class FullLyrics(QWidget):
         lay.addWidget(self.view, 1)
         self.loader = LyricsLoader(ctx, self.set_result)
         P.track_changed.connect(self.update_track)
-        P.state_changed.connect(lambda: self.play.set_icon("pause" if P.playing else "play"))
+        # (a method, not a lambda: Qt lets go of it when this view goes, e.g. when the look changes)
+        P.state_changed.connect(self._play_icon)
         QShortcut(QKeySequence(Qt.Key.Key_Escape), self, activated=self.close_view)
         self.hide()
+
+    def _play_icon(self):
+        self.play.set_icon("pause" if self.ctx.player.playing else "play")
 
     def mousePressEvent(self, e):
         if e.button() in (Qt.MouseButton.BackButton, Qt.MouseButton.ForwardButton):

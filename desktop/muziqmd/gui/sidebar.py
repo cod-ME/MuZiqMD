@@ -37,7 +37,17 @@ def nav_order(settings):
             i = DEFAULT_ORDER.index(k)
             before = next((order.index(x) + 1 for x in reversed(DEFAULT_ORDER[:i]) if x in order), 0)
             order.insert(before, k)
+    # plugins' pages and sources: where you put them, or at the end
+    order += [k for k in SECTIONS if k not in order]
     return order
+
+
+def plugin_sections(mgr):
+    """Put the pages and sources of the plugins that are on into SECTIONS (and take out the rest)."""
+    from ..plugins.gui import sidebar_sections
+    for k in [k for k in SECTIONS if k.startswith(("plugin:", "source:"))]:
+        del SECTIONS[k]
+    SECTIONS.update(sidebar_sections(mgr))
 
 
 def build_tree(L, roots):
@@ -288,6 +298,7 @@ class Sidebar(QWidget):
                 self.group.removeButton(b)
         self.nav = {"settings": self.settings_btn}
         self.blocks = {}
+        plugin_sections(self.ctx.plugins)
         hidden = set(self.ctx.settings.get("navHidden") or [])
         for key in nav_order(self.ctx.settings):
             if key in hidden:
@@ -559,7 +570,7 @@ class Sidebar(QWidget):
         self.route = route
         top = route.split("/")[0]
         top = {"group": "browse", "album": "browse", "podcast": "podcasts", "book": "books"}.get(top, top)
-        b = self.nav.get(top)
+        b = self.nav.get(top) or self.nav.get(route)     # (a plugin's page: its own button)
         if b:
             b.setChecked(True)
         else:

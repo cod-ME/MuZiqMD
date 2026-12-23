@@ -1,0 +1,3 @@
+• Plugins: add a streaming service, a look, pages, song-menu actions and more. Settings → Plugins adds them from a file or the plugin catalogue. Install only plugins you trust: they can do anything MuZiqMD can.
+• Hello, a test plugin, shows what plugins can add.
+• Update by itself (Settings → About, off unless you turn it on). Not when F-Droid brings the updates.

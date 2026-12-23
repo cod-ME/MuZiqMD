@@ -190,6 +190,7 @@ class EventState:
         e.update(res)
         with self.lock:
             self.apply(e)
+        self.last = e           # what just happened, for listeners that want more than its kind (plugins)
         self.emit(e["type"])
         return e
 

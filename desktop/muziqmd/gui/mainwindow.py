@@ -18,6 +18,7 @@ from .podcastsview import PodcastPage, PodcastsPage
 from .settingsview import SettingsPage
 from .sidebar import Sidebar
 from .statsview import StatsPage
+from ..plugins.gui import PluginPage, SourcePage
 from .theme import Palette, app_icon
 from .layout import SnapSplitter
 from .widgets import ElidedLabel, IconButton, Toast
@@ -28,6 +29,7 @@ ROUTES = {
     "favs": pages.FavsPage, "playlist": pages.PlaylistPage, "smart": pages.SmartPage, "folder": pages.FolderPage,
     "dj": pages.DJPage, "stats": StatsPage, "podcasts": PodcastsPage, "podcast": PodcastPage, "now": NowPlayingPage,
     "settings": SettingsPage, "books": BooksPage, "book": BookPage,
+    "plugin": PluginPage, "source": SourcePage,     # plugins' pages, and songs from plugins' sources
 }
 # pages that redraw from scratch when your history changes (plays, favourites, playlists...)
 HISTORY_PAGES = {"stats", "favs", "playlist", "smart", "dj", "books", "book"}
@@ -180,6 +182,9 @@ class MainWindow(QMainWindow):
             return "Folder · " + arg
         if kind == "podcast":
             return "Podcast"
+        if kind in ("plugin", "source") and self.ctx.plugins:
+            r = self.ctx.plugins.reg["page" if kind == "plugin" else "source"].get(arg)
+            return ("Plugin · " + (r.title if kind == "plugin" else r.name)) if r else "Plugin"
         if kind == "book":
             s = next((x for x in self.ctx.L.books if x.albumKey == arg), None)
             return "Audiobook · " + (s.album if s else "")

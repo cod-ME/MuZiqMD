@@ -43,7 +43,9 @@ Get the newest version from the [Releases page](https://github.com/cod-ME/MuZiqM
 
 Already have it? MuZiqMD tells you when it starts if there's a new version (Settings → About turns that off), and
 **Settings → About → Check for updates** downloads the new version into your Downloads folder and installs it for you
-(Windows, per-user Linux installs and Android). Installed from F-Droid, F-Droid brings the updates.
+(Windows, per-user Linux installs and Android). Or turn on **Update by itself** (Settings → About; off unless you turn
+it on): new versions download in the background and go in when MuZiqMD closes (computers) or when nothing is playing
+and it's out of sight (Android, which asks you once). Installed from F-Droid, F-Droid brings the updates.
 
 <details>
 <summary>Linux: what it needs</summary>
@@ -136,6 +138,17 @@ listening says about you. Music, podcasts and audiobooks each get their own.
 A native player that keeps going with the screen off, with lock-screen and notification controls, two home-screen
 widgets, and the same library, stats, lyrics, SmartDJ and podcasts as the desktop.
 
+### 🧩 Plugins
+
+Plugins add to MuZiqMD or change it: streaming services to search and play from, looks with their own colours, fonts
+and icons, pages of their own, ways to sync playlists, a video player… **Settings → Plugins** adds one from a
+`.muzplugin` file or from the [plugin catalogue](https://github.com/cod-ME/MuZiqMD-plugins), turns it on and off and
+shows its settings. A plugin can do anything MuZiqMD can, so before one is installed MuZiqMD shows what it says it does
+and uses, and asks: install only plugins you trust.
+
+Writing one: computers in Python, Android in JavaScript, looks in a few lines of JSON. The
+**[plugin guide](docs/plugins.md)** has it all, and `examples/plugins/hello` is a test plugin to start from.
+
 ### ⌨️ Also in the box
 
 - **MuZiqMD-TUI** (`muziqmd-tui`): a full-screen terminal player in the style of ncmpcpp, plus plain commands
@@ -158,6 +171,7 @@ between your own devices.
 |---|---|---|---|
 | Settings, history, playlists, caches | `~/.config/muziqmd` | `%APPDATA%\MuZiqMD` | the app's storage |
 | Downloaded podcast episodes | `~/.local/share/muziqmd` | `%LOCALAPPDATA%\MuZiqMD` | the app's files folder (or a folder you choose) |
+| Plugins and their data | `~/.local/share/muziqmd/plugins`, `…/plugin-data` | `%LOCALAPPDATA%\MuZiqMD\plugins`, `…\plugin-data` | the app's files folder |
 
 ---
 

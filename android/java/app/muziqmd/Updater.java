@@ -154,7 +154,10 @@ final class Updater {
         t.start();
     }
 
-    static void fetch(Context ctx, JSONObject asset) throws Exception {
+    static void fetch(Context ctx, JSONObject asset) throws Exception { fetch(ctx, asset, false); }
+
+    /** priv: into MuZiqMD's own storage (an automatic update: nothing left in your Downloads). */
+    static void fetch(Context ctx, JSONObject asset, boolean priv) throws Exception {
         String name = asset.getString("name").replaceAll("[^A-Za-z0-9._-]+", "_");
         HttpURLConnection c = (HttpURLConnection) new URL(asset.getString("url")).openConnection();
         c.setConnectTimeout(15000);
@@ -170,7 +173,14 @@ final class Updater {
         Uri uri = null;
         File file = null;
         ContentResolver cr = ctx.getContentResolver();
-        if (Build.VERSION.SDK_INT >= 29) {
+        if (priv) {
+            File dir = new File(ctx.getFilesDir(), "update");
+            Util.deleteTree(dir);
+            dir.mkdirs();
+            file = new File(dir, name);
+            out = new FileOutputStream(file);
+            where = file.getAbsolutePath();
+        } else if (Build.VERSION.SDK_INT >= 29) {
             ContentValues v = new ContentValues();
             v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
             v.put(MediaStore.MediaColumns.MIME_TYPE, "application/vnd.android.package-archive");
@@ -224,9 +234,19 @@ final class Updater {
             return o;
         }
         state = "installing";
+        commit(ctx, false);
+        o.put("ok", true);
+        return o;
+    }
+
+    /** Hand the downloaded APK to Android's package installer. quiet (an automatic update): without asking
+     *  when Android allows it (MuZiqMD installed the version it replaces), and if Android does ask, the
+     *  question waits in a notification instead of jumping in front of whatever you're doing. */
+    static void commit(Context ctx, boolean quiet) throws Exception {
         PackageInstaller pi = ctx.getPackageManager().getPackageInstaller();
         PackageInstaller.SessionParams sp = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
         sp.setAppPackageName(ctx.getPackageName());
+        if (Build.VERSION.SDK_INT >= 31) sp.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
         int id = pi.createSession(sp);
         PackageInstaller.Session s = pi.openSession(id);
         try {
@@ -241,6 +261,7 @@ final class Updater {
                 out.close();
                 in.close();
             }
+            quietInstall = quiet;
             listen(ctx);
             Intent status = new Intent(ACTION).setPackage(ctx.getPackageName());
             int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
@@ -253,8 +274,82 @@ final class Updater {
         } finally {
             s.close();
         }
-        o.put("ok", true);
-        return o;
+    }
+
+    // ---------------- automatic updates (Settings → About; off unless you turn it on) ----------------
+    static volatile boolean quietInstall, autoWaiting;
+    static final String UPDATES = "updates";
+    static final int NOTE = 7302;
+
+    /** A newer MuZiqMD (from check()): download it in the background, then put it in when nothing is
+     *  playing and MuZiqMD is out of sight. Not when an app store (F-Droid…) brings the updates. */
+    static synchronized JSONObject auto(final Context ctx, JSONObject info) throws Exception {
+        JSONObject o = new JSONObject();
+        if (store(ctx) != null) return o.put("managedBy", store(ctx));
+        final JSONObject asset = info.optJSONObject("asset");
+        if (asset == null || !newer(info.optString("latest"), BuildInfo.VERSION)) return o.put("nothing", true);
+        if (autoWaiting || "downloading".equals(state) || "installing".equals(state)) return o.put("busy", true);
+        latest = info.optString("latest");
+        state = "downloading"; done = 0; total = asset.optLong("size", 0); error = null; where = null;
+        Thread t = new Thread(new Runnable() { @Override public void run() {
+            try {
+                fetch(ctx, asset, true);
+                state = "downloaded";
+                autoWaiting = true;
+                whenIdle(ctx.getApplicationContext(), 20000);
+            } catch (Exception e) {
+                Log.w(TAG, "automatic update download failed", e);
+                error = e.getMessage();
+                state = "failed";
+            }
+        } }, "muziqmd-auto-update");
+        t.setDaemon(true);
+        t.start();
+        return o.put("started", true);
+    }
+
+    /** Wait until you're not listening and MuZiqMD isn't on screen, then install. */
+    static void whenIdle(final Context ctx, long delay) {
+        final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+        h.postDelayed(new Runnable() { @Override public void run() {
+            if (!autoWaiting) return;
+            PlayerCore p = MuzApp.app.player;
+            if ((p != null && p.keepForeground()) || MainActivity.shown != null) { h.postDelayed(this, 60000); return; }
+            autoWaiting = false;
+            try {
+                if (Build.VERSION.SDK_INT >= 26 && !ctx.getPackageManager().canRequestPackageInstalls()) {
+                    Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx.getPackageName()));
+                    note(ctx, "MuZiqMD " + latest + " is ready", "Allow MuZiqMD to install its updates, then open MuZiqMD again", i, false);
+                    state = "downloaded";
+                    return;
+                }
+                state = "installing";
+                commit(ctx, true);
+            } catch (Exception e) {
+                Log.w(TAG, "automatic update didn't install", e);
+                error = e.getMessage();
+                state = "failed";
+            }
+        } }, delay);
+    }
+
+    static void note(Context c, String title, String text, Intent tap, boolean broadcast) {
+        try {
+            android.app.NotificationManager nm = c.getSystemService(android.app.NotificationManager.class);
+            if (Build.VERSION.SDK_INT >= 26) {
+                android.app.NotificationChannel ch = new android.app.NotificationChannel(UPDATES, "Updates", android.app.NotificationManager.IMPORTANCE_DEFAULT);
+                ch.setDescription("A new version of MuZiqMD is ready to install");
+                nm.createNotificationChannel(ch);
+            }
+            android.app.Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new android.app.Notification.Builder(c, UPDATES) : new android.app.Notification.Builder(c);
+            tap.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            int fl = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+            b.setSmallIcon(PlayerService.smallIcon()).setContentTitle(title).setContentText(text).setAutoCancel(true)
+                    .setContentIntent(PendingIntent.getActivity(c, 8, tap, fl));
+            nm.notify(NOTE, b.build());
+        } catch (Exception e) {
+            Log.w(TAG, "no update notification", e);
+        }
     }
 
     static boolean listening;
@@ -267,7 +362,10 @@ final class Updater {
                 int st = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
                 if (st == PackageInstaller.STATUS_PENDING_USER_ACTION) {
                     Intent confirm = i.getParcelableExtra(Intent.EXTRA_INTENT);
-                    if (confirm != null) {
+                    if (confirm != null && quietInstall) {
+                        // the first automatic update (or Android wants to be asked): a notification to tap
+                        note(c, "MuZiqMD " + (latest == null ? "update" : latest) + " is ready to install", "Tap to install it", confirm, false);
+                    } else if (confirm != null) {
                         confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                         try { c.startActivity(confirm); } catch (Exception e) { Log.w(TAG, "installer didn't open", e); }
                     }

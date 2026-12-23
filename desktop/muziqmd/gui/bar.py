@@ -375,10 +375,10 @@ class PlayerBar(QWidget):
         P.state_changed.connect(self.update_where)     # Play takes a device back that went its own way
         P.guest_changed.connect(self.update_where)
         P.guest_changed.connect(self.update_track)
-        P.wave_in.connect(lambda key: self._media_ready(key, "wave", P.guest_peaks.get(key)))
+        P.wave_in.connect(self._guest_wave)      # (a method: let go of when the bar is rebuilt)
         ctx.bridge.links_changed.connect(self.update_links)
         ctx.media.ready.connect(self._media_ready)
-        ctx.state.on(lambda kind: kind in ("fav", "load", "refresh") and ctx.in_gui(self.update_fav))
+        ctx.on_state(self, lambda kind: kind in ("fav", "load", "refresh") and ctx.in_gui(self.update_fav))
         # moves the time and the seek bar along: only while playing with the window on screen
         self.timer = QTimer(self)
         self.timer.setInterval(250)
@@ -603,6 +603,9 @@ class PlayerBar(QWidget):
             self.lyr_loader.load(s)
         self.relayout(force=True)
         self.update_fav()
+
+    def _guest_wave(self, key):
+        self._media_ready(key, "wave", self.ctx.player.guest_peaks.get(key))
 
     def _media_ready(self, key, what, value):
         """The waveform or the chapters of a song have been worked out (in the background)."""

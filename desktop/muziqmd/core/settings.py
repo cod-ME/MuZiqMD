@@ -33,7 +33,8 @@ def _currency():
 
 
 DEFAULTS = {
-    "roots": [], "scanOnStart": True, "guessFromFolders": True, "updateCheck": True,
+    "roots": [], "scanOnStart": True, "guessFromFolders": True, "updateCheck": True, "autoUpdate": False,
+    "plugins": {}, "pluginCatalogue": "",
     "lyricsOrder": list(DEFAULT_ORDER), "lyricsOff": [], "musixmatchKey": "",
     "currency": None, "service": "spotify", "price": None,
     "theme": "dark", "accent": "fuchsia", "customAccent": "#ff4fa3",

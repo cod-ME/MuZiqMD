@@ -37,6 +37,8 @@ class Ctx:
         self.pal = Palette(self.settings)
         self.art = None
         self.win = None
+        self.plugins = None     # the plugin manager (plugins/manager.py)
+        self.pending_update = None      # an automatic update downloaded, put in place when MuZiqMD closes
         from .media import MediaInfo
         self.media = MediaInfo(self.settings, core.cfg)   # waveforms and chapters, worked out in the background
         self.query = ""
@@ -65,6 +67,19 @@ class Ctx:
             if done:
                 self.in_gui(lambda: done(r))
         return self.core.pool.submit(job)
+
+    def on_state(self, owner, fn):
+        """fn(kind) when your history changes (likes, ratings, playlists, a sync…), for as long as the
+        widget `owner` lives: the window is rebuilt when the look changes (or a plugin's look or style
+        comes or goes), and a listener of a widget that's gone is dropped instead of failing."""
+        from shiboken6 import isValid
+
+        def call(kind):
+            if isValid(owner):
+                fn(kind)
+            elif call in self.state.listeners:
+                self.state.listeners.remove(call)
+        self.state.on(call)
 
     # ---- ui helpers ----
     def toast(self, text, ms=3500, action=None, on_action=None):
@@ -250,6 +265,11 @@ class Ctx:
                 act("Show in folders", "folder", lambda: self.go("folder/" + os.path.dirname(one.p).replace("\\", "/")))
                 act("Open file location", "folder", lambda: QDesktopServices.openUrl(
                     QUrl.fromLocalFile(os.path.dirname(fs_path(one.p)))))
+        acts = self.plugins.actions("song", songs) if self.plugins else []
+        if acts:            # what plugins add to the menu
+            m.addSeparator()
+            for text, icon_name, fn in acts:
+                act(text, icon_name if icon_name in icons.PATHS else "plugin", fn)
         if extra:
             m.addSeparator()
             for text, icon_name, fn in extra:

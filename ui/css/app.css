@@ -1019,3 +1019,27 @@ button.tab-btn { background: none; border: 0; font-family: inherit; cursor: poin
 .vth input.vth-range::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: var(--accent); border: 3px solid var(--bg); }
 .vth-note { margin: 0; min-height: 2.6em; }
 .voice-ask p { margin: 0 0 10px; line-height: 1.45; }
+
+/* ---- plugins (js/plugins.js) ---- */
+.plugin-rows { gap: 10px; margin: 10px 0; }
+.plugin-row { border: 1px solid var(--line); border-radius: var(--r-cover); padding: 12px; background: var(--surface); }
+.plugin-row.on { border-color: color-mix(in oklab, var(--accent) 45%, var(--line)); }
+.plugin-top { display: flex; align-items: flex-start; gap: 12px; }
+.plugin-top .stext { overflow-wrap: anywhere; }
+.plugin-top .stitle, .plugin-top .ssub { white-space: normal; }
+.plugin-top .stitle.big { font-size: 18px; font-weight: 700; }
+.plugin-icon { width: 36px; height: 36px; flex: none; border-radius: 9px; color: var(--accent-ink); }
+.plugin-icon.icon svg { width: 30px; height: 30px; }
+.plugin-acts { margin-top: 10px; }
+.plugin-confirm p { margin: 8px 0; line-height: 1.45; }
+.plugin-uses { margin: 4px 0 8px; padding-left: 20px; line-height: 1.6; }
+.plugin-warn { display: flex; gap: 10px; align-items: flex-start; border: 1px solid color-mix(in oklab, var(--danger) 55%, var(--line));
+  background: color-mix(in oklab, var(--danger) 10%, var(--surface)); border-radius: var(--r-row); padding: 10px 12px; margin-top: 10px; }
+.plugin-warn .icon { color: var(--danger); flex: none; }
+.plugin-warn p { margin: 0; }
+.plugin-errors { white-space: pre-wrap; font-size: 12px; max-height: 50vh; overflow: auto; background: var(--bg-2); padding: 10px; border-radius: var(--r-row); }
+.plugin-settings { display: flex; flex-direction: column; gap: 12px; }
+.plugin-page .plugin-body { padding-bottom: 24px; }
+.source-search { display: flex; gap: 8px; align-items: center; flex-basis: 100%; max-width: 640px; }
+.source-search .search { flex: 1; min-width: 0; }
+.source-status { margin: 0; flex-basis: 100%; min-height: 1.2em; }

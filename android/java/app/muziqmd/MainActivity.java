@@ -43,6 +43,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         api = new LocalApi(this);
+        pool.execute(new Runnable() { @Override public void run() { Plugins.tidyInbox(MainActivity.this); } });
         makeWeb();
         askPermissions();
     }
@@ -135,6 +136,38 @@ public class MainActivity extends Activity {
         List<String> missing = new ArrayList<>();
         for (String p : want) if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) missing.add(p);
         if (!missing.isEmpty()) requestPermissions(missing.toArray(new String[0]), 1);
+    }
+
+    // ---- Settings → Plugins → Add from file: Android's file picker ----
+    static final int PICK_PLUGIN = 7101;
+
+    void pickPlugin() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");       // .muzplugin has no MIME type of its own
+        try {
+            startActivityForResult(i, PICK_PLUGIN);
+        } catch (Exception e) {
+            try { Plugins.picked = new JSONObject().put("error", "this phone has no file picker"); } catch (Exception ignored) { }
+            js("window.__muzEvent && window.__muzEvent('plugin-picked')");
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, final Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != PICK_PLUGIN) return;
+        if (res != RESULT_OK || data == null || data.getData() == null) {
+            try { Plugins.picked = new JSONObject().put("cancelled", true); } catch (Exception ignored) { }
+            js("window.__muzEvent && window.__muzEvent('plugin-picked')");
+            return;
+        }
+        pool.execute(new Runnable() {
+            @Override public void run() {
+                Plugins.takePicked(MainActivity.this, data.getData());
+                js("window.__muzEvent && window.__muzEvent('plugin-picked')");
+            }
+        });
     }
 
     @Override

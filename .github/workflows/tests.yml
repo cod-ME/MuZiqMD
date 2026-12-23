@@ -28,6 +28,8 @@ jobs:
         run: cd desktop && python tests/player_test.py /tmp/work-player /tmp/music
       - name: Devices
         run: cd desktop && python tests/link_test.py /tmp/work-link /tmp/music
+      - name: Plugins
+        run: cd desktop && python tests/plugins_test.py
 
   phone-ui:
     runs-on: ubuntu-latest

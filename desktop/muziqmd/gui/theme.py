@@ -21,6 +21,7 @@ ACCENTS = {
     "lime": ("Lime", "#a6e35d"), "violet": ("Violet", "#a98bff"), "coral": ("Coral", "#ff7a6b"),
 }
 DANGER = "#ff6f7d"
+FONT = "Fira Code"
 
 
 def accent_color(s):
@@ -47,6 +48,25 @@ def rgba(hexc, alpha):
     return "rgba(%d,%d,%d,%d)" % (c.red(), c.green(), c.blue(), int(alpha * 255))
 
 
+# Looks plugins add (plugins/gui.py): THEMES["plugin:<plugin>:<theme>"] = the same keys as above, plus
+# light (True for a light look), font (a font family), qss (more style sheet) and plugin (whose it is).
+# Style sheets plugins add whatever the theme: EXTRA_QSS (plugin -> [text]).
+EXTRA_QSS = {}
+
+
+def add_theme(key, label, colors, light=False, font=None, qss="", plugin=None):
+    base = THEMES["light" if light else "dark"]
+    t = {k: v for k, v in base.items() if k not in ("label",)}
+    t.update({k: v for k, v in (colors or {}).items() if k in base})
+    t.update(label=label, light=bool(light), font=font or "", qss=qss or "", plugin=plugin)
+    THEMES[key] = t
+
+
+def remove_themes(plugin):
+    for k in [k for k, t in THEMES.items() if t.get("plugin") == plugin]:
+        del THEMES[k]
+
+
 class Palette:
     def __init__(self, settings):
         self.name = settings.get("theme") if settings.get("theme") in THEMES else "dark"
@@ -54,7 +74,9 @@ class Palette:
         for k, v in t.items():
             setattr(self, k, v)
         self.accent = accent_color(settings)
-        self.light = self.name == "light"
+        self.light = bool(t.get("light", self.name == "light"))
+        self.font = t.get("font") or FONT
+        self.qss = t.get("qss") or ""
         # Accent-coloured text must stay readable on a light background.
         self.accent_ink = mix(self.accent, "#000000", 0.72) if self.light else self.accent
         self.on_accent = "#160e14" if _lum(self.accent) > 0.32 else "#ffffff"
@@ -128,7 +150,6 @@ def app_icon(pal):
 
 
 # ---------------- palette ----------------
-FONT = "Fira Code"
 
 
 def qpalette(p):
@@ -156,7 +177,13 @@ def qpalette(p):
 # ---------------- style sheet ----------------
 def stylesheet(p):
     from .metrics import scale_qss
-    return scale_qss(_qss(p))
+    extra = [p.qss] + [q for lst in EXTRA_QSS.values() for q in lst]
+    return scale_qss(_qss(p) + "\n".join(fill_qss(q, p) for q in extra if q))
+
+
+def fill_qss(text, p):
+    """A plugin's style sheet with {{bg}}, {{accent}}, {{text}}… filled in from the look in use."""
+    return re.sub(r"\{\{\s*([a-z_0-9]+)\s*\}\}", lambda m: str(getattr(p, m.group(1), m.group(0))), text)
 
 
 def _branch(name, color):
@@ -169,7 +196,7 @@ def _qss(p):
     hover_accent = mix(p.accent, "#ffffff", 0.88)
     return f"""
 * {{ outline: none; }}
-QWidget {{ color: {p.text}; font-family: "{FONT}"; font-size: 13px; }}
+QWidget {{ color: {p.text}; font-family: "{p.font}"; font-size: 13px; }}
 QMainWindow, #Root, #Page, QStackedWidget#Pages, #Content {{ background: {p.bg}; }}
 QWidget#Page, QScrollArea#Page > QWidget > QWidget {{ background: {p.bg}; }}
 QScrollArea {{ background: transparent; border: none; }}

@@ -6,6 +6,9 @@ export const DEFAULT_SETTINGS = {
   roots: [],
   scanOnStart: true,
   updateCheck: true,         // check GitHub for a newer version at start (Android; not when F-Droid brings updates)
+  autoUpdate: false,         // download and install new versions by themselves (off unless you turn it on)
+  plugins: {},               // plugins: id -> {on, settings, catalogue} (js/plugins.js)
+  pluginCatalogue: '',       // where Browse plugins looks ('' = MuZiqMD's own catalogue)
   guessFromFolders: true,
   lyricsOrder: DEFAULT_ORDER,
   lyricsOff: [],

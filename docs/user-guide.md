@@ -78,6 +78,14 @@ Everything MuZiqMD does, in one place. For downloads and a quick overview, see t
   - **TVs and speakers:** DLNA (UPnP) renderers and Chromecasts (and TVs and speakers with Chromecast built in) on your network are found and can play your music, with the title, artist and cover on screen. Some TVs only play some formats (MP3, AAC and FLAC are the safest).
   - While playing elsewhere, the phone keeps going with the screen off and moves on to the next song by itself.
 - **Updates:** each time MuZiqMD starts it asks GitHub whether there's a newer version, and only if there is, says so and offers to update (**Update** downloads and installs it as below; **Not now** asks again next time). Turn it off in Settings → About. Installed from F-Droid, it doesn't ask: F-Droid brings the updates. Settings → About → **Check for updates** looks for the newest release on GitHub. It downloads it into your Downloads folder and installs it: on Windows over the folder MuZiqMD runs from (MuZiqMD closes and starts again), on Linux for per-user installs (it runs the new `install.sh`), on Android through the system installer (allow MuZiqMD to install apps when Android asks). For other installs — a package manager, the PKGBUILD — it tells you where the download is.
+  - **Update by itself** (Settings → About; off unless you turn it on): new versions download in the background instead of asking. On a computer the new version is put in place when you close MuZiqMD and used from the next start (or right away with **Restart now** on the message that says it's ready). On Android it's installed when nothing is playing and MuZiqMD is out of sight; the first time, Android asks you once (a notification to tap), and after that it happens by itself. Where MuZiqMD can't replace itself (a package manager installed it, or F-Droid brings its updates), it asks or says nothing as before. Plugins from the catalogue update too.
+- **Plugins:** they add to MuZiqMD or change it — a streaming service, a look, a page, a way to sync playlists, a video player — on computers and on Android. Settings → **Plugins**:
+  - **Add from file** installs a `.muzplugin`; **Browse plugins** shows the [plugin catalogue](https://github.com/cod-ME/MuZiqMD-plugins) (or another one: its address is at the bottom of the page), with *Install* and *Update*. A plugin from the catalogue is installed only if the file matches the catalogue's checksum.
+  - Before a plugin is installed, MuZiqMD shows its name, version, author, what it says it does and uses, and asks. A plugin can do anything MuZiqMD can (your files, your music, the internet), so install only plugins you trust.
+  - Each plugin has a switch to turn it on and off, its settings, any buttons it adds, and **Remove** (which also removes its settings and data). Its pages and sources appear in the sidebar (on phones, under More), its actions in songs' menus, its looks in Settings → Look.
+  - A plugin that goes wrong says so in its row (**What went wrong** has the details, to send to its author); MuZiqMD carries on. One that was starting when MuZiqMD closed unexpectedly is turned off the next time. On the desktop, safe mode starts no plugins.
+  - Plugins for the terminal player say so; it starts those too.
+  - The **Hello** plugin (in the catalogue, and `examples/plugins/hello`) is a test: a page, a song-menu action, settings, a look (Hello Mint) and three test tones to play. Writing your own: [plugins.md](plugins.md).
 - **Crash reports:** if MuZiqMD crashes, a report is saved with what the app was doing (on Android, native crashes and "not responding" too). Settings → About → Crash reports shows them, ready to copy into a bug report. On the desktop, if it crashes twice while starting, it opens in safe mode.
 
 ## Terminal: MuZiqMD-TUI (`muziqmd-tui`)
@@ -109,6 +117,8 @@ muziqmd-tui analyse --lyrics          # BPM, key and lyrics index for SmartDJ
 | Downloaded podcast episodes | `~/.local/share/muziqmd` | `%LOCALAPPDATA%\MuZiqMD` | app's external files folder |
 | Crash reports and the log | `~/.config/muziqmd/logs`, `…/crash` | `%APPDATA%\MuZiqMD\logs`, `…\crash` | app storage (Settings → About → Crash reports) |
 | Updates you download | your Downloads folder | your Downloads folder | Download |
+| Plugins, and what they keep | `~/.local/share/muziqmd/plugins`, `…/plugin-data` | `%LOCALAPPDATA%\MuZiqMD\plugins`, `…\plugin-data` | app storage |
+| Automatic updates (until they're installed) | your Downloads folder | your Downloads folder | app storage |
 
 ## Network ports
 

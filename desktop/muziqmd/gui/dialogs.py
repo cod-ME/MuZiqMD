@@ -861,14 +861,25 @@ def crash_reports_dialog(ctx, select=None):
 def check_at_start(ctx):
     """Each time MuZiqMD starts (unless it's turned off in Settings → About): ask GitHub quietly, and only
     when there's a newer MuZiqMD say so and offer to update. Nothing at all otherwise: up to date, offline,
-    or no package of it for this computer yet."""
-    if ctx.settings.get("updateCheck", True) is False:
+    or no package of it for this computer yet. With automatic updates on (off unless you turn it on), the
+    new version downloads in the background instead and is put in place when MuZiqMD closes."""
+    auto = bool(ctx.settings.get("autoUpdate"))
+    try:
+        from ..plugins.gui import check_plugin_updates
+        if auto or ctx.settings.get("updateCheck", True) is not False:
+            check_plugin_updates(ctx, install=auto)
+    except Exception as e:  # noqa: BLE001
+        print("plugin updates:", e)
+    if ctx.settings.get("updateCheck", True) is False and not auto:
         return
     from .. import VERSION
     from ..core import update as up
 
     def checked(info):
         if not info or not info.get("newer") or not info.get("asset") or not ctx.win.isVisible():
+            return
+        if auto and up.can_install():
+            auto_download(ctx, info)
             return
         box = QMessageBox(ctx.win)
         box.setWindowTitle("MuZiqMD")
@@ -882,6 +893,37 @@ def check_at_start(ctx):
             update_dialog(ctx, info=info, start_now=True)
 
     ctx.run_bg(up.check, done=checked, error=lambda e: None)
+
+
+def auto_download(ctx, info):
+    """Automatic updates: download the new version quietly; it's put in place when MuZiqMD closes (or now,
+    with Restart now) and used from the next start."""
+    from ..core import update as up
+
+    def done(path):
+        ctx.pending_update = path
+        ctx.toast("MuZiqMD %s is downloaded. It's installed when you close MuZiqMD, and used from the next start."
+                  % info["latest"], 12000, "Restart now", lambda: restart_into_update(ctx))
+
+    def failed(e):
+        print("automatic update:", e)
+    ctx.run_bg(lambda: up.download(info["asset"]), done=done, error=failed)
+
+
+def restart_into_update(ctx):
+    from PySide6.QtWidgets import QApplication
+
+    from ..core import update as up
+    path = getattr(ctx, "pending_update", None)
+    if not path:
+        return
+
+    def installed(_):
+        ctx.pending_update = None
+        QTimer.singleShot(300, lambda: (ctx.win.close(), QApplication.instance().quit()))
+    ctx.toast("Putting the new version in place…", 6000)
+    ctx.run_bg(lambda: up.install(path), done=installed,
+               error=lambda e: ctx.toast("The update couldn’t be installed: %s" % e, 8000))
 
 
 def update_dialog(ctx, info=None, start_now=False):

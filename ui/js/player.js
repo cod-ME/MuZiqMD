@@ -222,12 +222,23 @@ export class Player {
 
   // trackChanged: the current song differs, so (re)load it in the engine.
   queueChanged(trackChanged, autoplay = true, opts = {}) {
+    // songs from plugins: asked where they play from first (js/plugins.js), then on to the engine
+    const wait = this.prepare ? this.prepare(this.order, this.pos) : null;
+    if (wait) {
+      const gen = this._prep = (this._prep || 0) + 1;
+      if (trackChanged) this.emit('track');
+      wait.then(() => { if (gen === this._prep) this._queueChanged(trackChanged, autoplay, opts, true); });
+      return;
+    }
+    this._queueChanged(trackChanged, autoplay, opts);
+  }
+  _queueChanged(trackChanged, autoplay, opts, told = false) {
     if (!trackChanged) this.pendingLap = null;
     const s = this.current;
     let startAt = opts.startAt || 0;
     if (trackChanged && s && (s.podcast || s.book) && !opts.startAt) startAt = this.resumePoint(s);
     this.engine.sync(trackChanged, autoplay, startAt, opts);
-    if (trackChanged) this.emit('track');
+    if (trackChanged && !told) this.emit('track');
     this.persist();
   }
 
@@ -396,14 +407,14 @@ class NativeEngine {
     this.cmd('audio', { crossfade: +s.crossfade || 0, smartCrossfade: s.smartCrossfade !== false, eq: s.eq || null });
   }
   item(s) {
-    return { p: s.remote ? s.url : s.p, k: s.key, title: s.title, artist: s.artist, album: s.album, dur: s.dur, pic: s.t && s.t.pic || null,
-      cv: s.cv || null, art: s.artOverride || null, artCache: s.artCache || null, m: metaSnapshot(s), pod: !!(s.podcast || s.book), disc: s.disc || 0, track: s.track || 0, ak: s.albumKey,
+    return { p: s.remote ? (s.url || s.p) : s.p, k: s.key, title: s.title, artist: s.artist, album: s.album, dur: s.dur, pic: s.t && s.t.pic || null,
+      cv: s.cv || null, art: s.artOverride || (s.plugin && /^https?:/i.test(s.image || '') ? s.image : null), artCache: s.artCache || null, m: metaSnapshot(s), pod: !!(s.podcast || s.book), disc: s.disc || 0, track: s.track || 0, ak: s.albumKey,
       resume: (s.podcast || s.book) ? this.p.resumePoint(s) : 0,
       fv: !!this.p.state.songStat(s.key).fav, rt: this.p.state.songStat(s.key).rating || 0,
       done: !!(s.podcast ? this.p.heardEpisode(s) : s.book && this.p.state.done.get(s.key) && this.p.state.done.get(s.key).v) };
   }
   sync(trackChanged, autoplay = true, startAt = 0) {
-    const sig = this.p.order.length + ':' + this.p.order.map(s => s.p).join('\n') + ':' + this.p.repeat;
+    const sig = this.p.order.length + ':' + this.p.order.map(s => s.url || s.p).join('\n') + ':' + this.p.repeat;
     const play = trackChanged ? autoplay : null;
     if (sig === this.sentSig) {
       this.cmd('jump', { index: this.p.pos, play, startAt });

@@ -28,7 +28,7 @@ def apply_look(app, ctx):
         app.setStyle("Fusion")
     want = ctx.settings.get("uiScale") or "auto"
     metrics.set_scale(app._muz_auto if want == "auto" else want)
-    f = QFont(FONT)
+    f = QFont(getattr(ctx.pal, "font", None) or FONT)
     f.setPixelSize(metrics.px(13))
     f.setStyleHint(QFont.StyleHint.Monospace)
     app.setFont(f)
@@ -154,7 +154,17 @@ def main(argv=None):
     if safe:
         # after crashing at start-up twice: this session, none of what runs at start-up
         core.settings.for_this_session(autoDuck=False, duckVoice=False, visualizer=False, waveformSeek=False)
-        crashlog.log("safe mode: last song, automatic volume, media keys, visualiser, sync and scan are off")
+        crashlog.log("safe mode: last song, automatic volume, media keys, visualiser, sync, scan and plugins are off")
+    # plugins start before the window is made, so their looks, pages and icons are in it from the start
+    # (none in safe mode; one that took MuZiqMD down while starting is turned off: see plugins/manager.py)
+    from ..plugins.gui import GuiHost
+    from ..plugins.manager import PluginManager
+    host = GuiHost(ctx)
+    ctx.plugins = PluginManager(core, VERSION, "desktop", host=host, player=player)
+    host.attach(ctx.plugins)
+    if os.environ.get("MUZIQMD_NO_PLUGINS") != "1":
+        ctx.plugins.load_all(safe=safe)
+    host.sync_look()
     ctx.pal = Palette(core.settings)
     apply_look(app, ctx)
     app.setWindowIcon(app_icon(ctx.pal))
@@ -184,6 +194,10 @@ def main(argv=None):
     server.newConnection.connect(on_conn)
     win.show()
     update_launcher_icon(ctx.pal)
+    QTimer.singleShot(0, lambda: ctx.plugins.emit("ready"))
+    if ctx.plugins.notice:
+        QTimer.singleShot(2500, lambda: ctx.toast(ctx.plugins.notice, 12000, "Plugins",
+                                                  lambda: win.go("settings/plugins")))
     if not safe:
         player.restore()
         core.start_sync_server()
@@ -204,7 +218,7 @@ def main(argv=None):
         from .dialogs import crash_notice
         QTimer.singleShot(1800, lambda: crash_notice(ctx, crashlog.last_report(), safe))
     elif os.environ.get("MUZIQMD_NO_UPDATE_CHECK") != "1":
-        # a newer MuZiqMD? (says nothing if not; Settings → About turns it off)
+        # a newer MuZiqMD? (says nothing if not; Settings → About turns it off). Newer plugins too.
         from .dialogs import check_at_start
         QTimer.singleShot(4000, lambda: check_at_start(ctx))
 
@@ -235,6 +249,10 @@ def main(argv=None):
     wake.start(500)
     code = app.exec()
     try:
+        ctx.plugins.unload_all()        # their quit event and teardown
+    except Exception:  # noqa: BLE001
+        pass
+    try:
         ctx.duck.shutdown()
         if ctx.analysis_job:
             ctx.analysis_job.set()
@@ -248,6 +266,12 @@ def main(argv=None):
     # Everything the app started stops with it: downloads (their part files removed), analysis,
     # fetching art and lyrics, the sync server. A job stuck on the network gets two seconds.
     finished = core.close(wait=2.0)
+    if getattr(ctx, "pending_update", None) and not _update.restart_with:
+        # an automatic update, downloaded while MuZiqMD ran: in place now, used from the next start
+        try:
+            _update.install(ctx.pending_update, restart=False)
+        except Exception as e:  # noqa: BLE001
+            crashlog.log("automatic update not installed: %s" % e)
     crashlog.clean_exit()
     if _update.restart_with:
         # an update was put in place: the new version starts once this one has let go of its name
